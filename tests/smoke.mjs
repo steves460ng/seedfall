@@ -80,6 +80,17 @@ try {
   await page.screenshot({ path: resolve(out, 'play.png') });
   await page.keyboard.press('Tab'); await page.waitForTimeout(200);
   await page.screenshot({ path: resolve(out, 'map.png') });
+  // 난이도: 같은 시드면 맵은 같고, 쉬울수록 적이 적고 받는 피해가 작다
+  check(await page.locator('#items .item', { hasText: '난이도' }).count() > 0, '메뉴에 난이도 항목');
+  const dres = await page.evaluate(() => {
+    const sf = window.__sf, r = {};
+    for (const d of [0, 2, 4]) { sf.S.diff = d; sf.startRun('DIFFTEST');
+      const hp0 = sf.P.hp; sf.P.hp = 100;
+      r[d] = { n: sf.ents.length, solid: sf.level.solid.join(''), diff: sf.run.diff, hp: sf.ents.map(e => e.hp).reduce((a, b) => a + b, 0) / Math.max(1, sf.ents.length) }; }
+    sf.S.diff = 2; return r; });
+  check(dres[0].solid === dres[2].solid && dres[2].solid === dres[4].solid, '난이도가 달라도 같은 시드 = 같은 맵');
+  check(dres[0].n < dres[2].n && dres[2].n === dres[4].n, `난이도별 적 수 (아주 쉬움 ${dres[0].n} < 보통 ${dres[2].n} = 악몽 ${dres[4].n})`);
+  check(dres[0].hp < dres[2].hp && dres[2].hp < dres[4].hp, '난이도별 적 체력 배율');
 
   // ---- 모바일: 터치 조작 + 외부 게임패드 ----
   const mctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
