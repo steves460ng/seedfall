@@ -161,7 +161,8 @@ try {
   await page.keyboard.down('ControlLeft'); await page.waitForTimeout(250); await page.keyboard.up('ControlLeft');
   check(await page.evaluate(() => window.__sf.run.score) > sc0, '웨이브 모드: 적을 맞히면 점수');
   await page.evaluate(() => { for (const e of window.__sf.ents) if (e.type !== 'bonus') e.st = 'dead'; });
-  await page.waitForTimeout(2800);
+  // 클리어 후 다음 웨이브까지 게임 시간 2.2초: CI는 프레임이 느려 고정 대기로는 모자랄 수 있다
+  await page.waitForFunction(() => window.__sf.run.wave === 2 && window.__sf.ents.length > 0, null, { timeout: 15000 }).catch(() => {});
   check(await page.evaluate(() => window.__sf.run.wave) === 2, '웨이브 클리어 → 다음 웨이브');
   const lv = await page.evaluate(() => window.__sf.run.lives);
   await page.evaluate(() => { window.__sf.wave.oy = 20; });
