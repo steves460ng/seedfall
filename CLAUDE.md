@@ -55,7 +55,7 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 - 층이 깊을수록 방이 늘어난다: 메인 경로 길이(층마다 +1, 최대 24), 보너스 방(2층마다 +1), 열쇠 가지 깊이, 루프 수가 `generate()`에서 층에 따라 커진다.
 - 방 조도: 생성기의 `roomLight()` (어두운 방 22%, 보통 53%, 밝은 방 25%, 시작 방 .98, 복도 .6).
 - 지침: `DIFF.drain`(초당 체력 감소, 보통 10초에 1)만큼 `update()`에서 `P.tired`에 쌓아 1씩 깎는다. 0이면 `run.cause='지쳐 쓰러졌다'`로 사망. 체크포인트 없음 (죽으면 끝).
-- 저장: `saveRun()`이 localStorage `seedfall.save`에 쓴다 (`loadFloor()` 끝, 플레이 중 1초마다 `saveT`, 아이템 주울 때, `pagehide`/숨김). 위치·체력·지침과 층별 `run.got`(주운 아이템 번호)·`run.dead`(처치한 적 번호)·`run.sg`(샷건 배치 여부)를 남겨 새로고침 악용을 막는다. 층에 다시 와도 이 상태가 유지되고, 그 층에서 주운 열쇠는 계속 갖는다. 타이틀에 이어하기(`continueRun()`, 저장한 자리에서 재개). 사망(`hurtPlayer`, 지침)과 탈출 때 `clearSave()` (`run.over`가 켜져 다시 저장되지 않는다).
+- 저장: `saveRun()`이 localStorage `seedfall.save`에 쓴다 (`loadFloor()` 끝, 플레이 중 1초마다 `saveT`, 아이템 주울 때, `pagehide`/숨김). 위치·체력·지침과 층별 `run.got`(주운 아이템 번호)·`run.dead`(처치한 적 번호)·`run.sg`(샷건 배치 여부)·`run.open`(연 문 번호)을 남겨 새로고침 악용을 막는다. 층에 다시 와도 이 상태가 유지되고, 그 층에서 주운 열쇠는 계속 갖는다. 타이틀에 이어하기(`continueRun()`, 저장한 자리에서 재개). 사망(`hurtPlayer`, 지침)과 탈출 때 `clearSave()` (`run.over`가 켜져 다시 저장되지 않는다).
 - 방 표시: `edge.mark`(F / 패드 B / 터치 MARK) → `toggleMark()`, `run.marks[floor][room]={x,y}`. 지도(`drawMarked`)는 표시한 방만, 맵 전체 크기 기준으로 그린다. `debugMap`(`?debug` 또는 `__sf.debug`)이면 예전 생성 그래프 지도.
 - 층별 적 수는 `foesFor()` (1층 3 → 최대 12), maw 비율은 `generate()`의 maw 확률 식. 적은 방이 아니라 층 전체 예산으로 흩뿌린다.
 - 트랩: 꺼지는 바닥 `trapsFor()` (2층부터, `M.trap` 2×2, 방 안 십자선 밖 → 늘 피해 갈 수 있음, 테스트가 확인), 정전 방 `darkFor()` (3층부터, `node.dark`, `update()`에서 안개 거리로 시야 축소). 꺼지는 바닥에 .5초 서 있으면 `run.floor--`, `run.falls++`, `loadFloor(true)`로 아래층 zone 0 방에 떨어진다.
