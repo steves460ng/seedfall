@@ -339,7 +339,7 @@ function readActions(dt){
   return A;
 }
 addEventListener('keydown',e=>{audio();
-  if(e.target.tagName==='INPUT'){if(e.code==='Enter'){e.preventDefault();activate()}else if(e.code==='ArrowUp'||e.code==='ArrowDown'){e.preventDefault();menuKey(e.code)}return}
+  if(e.target.tagName==='INPUT'){if(e.code==='Enter'||e.key==='Enter'||e.keyCode===13){e.preventDefault();activate()}else if(e.code==='ArrowUp'||e.code==='ArrowDown'){e.preventDefault();menuKey(e.code)}return}
   lastDev='kb';if(['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(menuOpen()){menuKey(e.code);return}
   if(!e.repeat){keys.add(e.code);
@@ -695,13 +695,14 @@ function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind=
   MI.forEach((it,i)=>{const r=document.createElement('div');r.className='item';const lab=document.createElement('span');lab.className='lab';lab.textContent=it.lab;r.append(lab);
     if(it.type==='range'||it.type==='choice'){const v=document.createElement('span');v.className='val';const mk=(t,d)=>{const b=document.createElement('button');b.className='arr';b.textContent=t;b.tabIndex=-1;b.onclick=ev=>{ev.stopPropagation();focus=i;adjust(d)};return b};
       it.out=document.createElement('span');v.append(mk('◀',-1),it.out,mk('▶',1));r.append(v)}
-    if(it.type==='seed'){it.inp=document.createElement('input');it.inp.maxLength=16;it.inp.placeholder='예: DOOM42';it.inp.value=(location.hash.match(/^#([A-Za-z0-9-]{1,16})$/)||[])[1]||'';
+    if(it.type==='seed'){it.inp=document.createElement('input');it.inp.maxLength=16;it.inp.enterKeyHint='go';it.inp.autocapitalize='characters';it.inp.autocomplete='off';it.inp.spellcheck=false;it.inp.placeholder='예: DOOM42';it.inp.value=(location.hash.match(/^#([A-Za-z0-9-]{1,16})$/)||[])[1]||'';
       it.inp.onfocus=()=>{focus=i;paint()};it.inp.onclick=ev=>ev.stopPropagation();r.append(it.inp)}
     r.onclick=()=>{focus=i;activate()};r.onmouseenter=()=>{focus=i;paint()};it.el=r;itemsEl.append(r)});
   menuEl.classList.add('show');paint()}
 function closeMenu(){menuEl.classList.remove('show');state='play';resetTouch();if(document.activeElement)document.activeElement.blur?.();for(const k of Object.keys(edge))edge[k]=0;if(lastDev==='kb')tryLock();else if(lastDev==='touch')goFullscreen()}
 function paint(){MI.forEach((it,i)=>{it.el.classList.toggle('on',i===focus);if(it.out)it.out.textContent=it.opts?it.opts[S[it.k]]:S[it.k].toFixed(2)});
-  const it=MI[focus];if(it.type==='seed'&&lastDev==='kb')it.inp.focus();else if(document.activeElement&&document.activeElement.tagName==='INPUT')document.activeElement.blur()}
+  const it=MI[focus],ae=document.activeElement;   // 시드 칸을 탭해 입력 중이면 포커스를 빼앗지 않는다 (터치)
+  if(it.type==='seed'){if(lastDev==='kb'&&ae!==it.inp)it.inp.focus()}else if(ae&&ae.tagName==='INPUT')ae.blur()}
 function adjust(d){const it=MI[focus];if(it.type==='choice'){S[it.k]=(S[it.k]+d+it.opts.length)%it.opts.length;saveS();paint();play('click');return}
   if(it.type!=='range')return;S[it.k]=Math.round(Math.min(it.max,Math.max(it.min,S[it.k]+d*it.st))*100)/100;saveS();paint();play('click')}
 function activate(){audio();const it=MI[focus];if(it.type==='btn'){it.act()}else if(it.type==='seed'){startRun(it.inp.value||randomSeed())}else if(it.type==='range'||it.type==='choice')adjust(1)}

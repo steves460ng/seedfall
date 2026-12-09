@@ -231,6 +231,12 @@ try {
   await touch('touchStart', [{ x: 600, y: 120, id: 5 }]); await touch('touchEnd', []);
   await m.waitForTimeout(100);
   check(await m.locator('#touch').isVisible(), '모바일: 화면을 만지면 터치 UI 복귀');
+  // 모바일: 시드 칸을 탭해 입력하고 엔터로 시작 (탭하자마자 포커스가 풀리던 버그)
+  await m.goto('file://' + resolve(root, 'index.html'));
+  await m.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  await m.locator('#items input').tap(); await m.waitForTimeout(100);
+  await m.keyboard.type('TOUCHSEED'); await m.keyboard.press('Enter'); await m.waitForTimeout(400);
+  check(await m.evaluate(() => window.__sf.state === 'play' && window.__sf.run.seed === 'TOUCHSEED'), '모바일: 시드 칸 탭 → 입력 → 엔터로 시작');
   await mctx.close();
 
   check(errors.length === 0, `콘솔/페이지 에러 없음 (${errors.length})`);
