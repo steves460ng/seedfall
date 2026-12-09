@@ -235,6 +235,32 @@ try {
     check(f1 < 6 && f2 > 18, `정전 방에서 시야 축소 (${f1.toFixed(1)}) → 나오면 복귀 (${f2.toFixed(1)})`);
   }
 
+  // 방 표시: F로 지금 방에 표시, 같은 방에서 다시 누르면 지움, 복도에선 안 됨. 지도엔 표시한 방만
+  await page.evaluate(() => { const sf = window.__sf; sf.S.diff = 2; sf.S.map = 1; sf.debug = false; sf.startRun('MARKS'); sf.ents.forEach(e => { e.hp = 0; e.st = 'dead'; }); });
+  await page.waitForTimeout(200);
+  await page.keyboard.press('KeyF'); await page.waitForTimeout(150);
+  const m1 = await page.evaluate(() => Object.keys(window.__sf.run.marks[1]).length);
+  await page.keyboard.press('Tab'); await page.waitForTimeout(200);
+  await page.screenshot({ path: resolve(out, 'marked-map.png') });
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('KeyF'); await page.waitForTimeout(150);
+  const m2 = await page.evaluate(() => Object.keys(window.__sf.run.marks[1]).length);
+  const m3 = await page.evaluate(() => { const sf = window.__sf, L = sf.level; let i = 0; while (L.solid[i] || L.room[i] >= 0) i++;
+    sf.P.x = i % L.w + .5; sf.P.y = ((i / L.w) | 0) + .5; return true; });
+  await page.keyboard.press('KeyF'); await page.waitForTimeout(150);
+  const m4 = await page.evaluate(() => Object.keys(window.__sf.run.marks[1]).length);
+  check(m1 === 1 && m2 === 0 && m4 === 0, `방 표시: 표시 ${m1} → 다시 누르면 ${m2} → 복도에선 ${m4}`);
+  // 지침: 시간이 지나면 체력이 줄고, 0이 되면 지쳐 쓰러진다
+  await page.evaluate(() => { const sf = window.__sf; sf.startRun('TIRED'); sf.ents.forEach(e => { e.hp = 0; e.st = 'dead'; }); sf.P.hp = 100; });
+  await page.waitForFunction(() => window.__sf.P.hp <= 98, null, { timeout: 30000 }).catch(() => {});
+  const hpT = await page.evaluate(() => window.__sf.P.hp);
+  await page.evaluate(() => { window.__sf.P.hp = 1; window.__sf.P.tired = .99; });
+  await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  const deadTxt = await page.locator('#stats').textContent();
+  check(hpT <= 98 && /지쳐 쓰러졌다/.test(deadTxt), `지침으로 체력 감소 (100 → ${hpT}), 0이면 지쳐 쓰러짐`);
+  await page.screenshot({ path: resolve(out, 'tired.png') });
+
   // ---- 모바일: 터치 조작 + 외부 게임패드 ----
   const mctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await mctx.route('https://cdn.jsdelivr.net/npm/three@*/build/three.module.js',
@@ -255,6 +281,7 @@ try {
   await m.waitForTimeout(1800);
   check(await m.evaluate(() => window.__sf.state) === 'play', '모바일: 탭으로 새 런 시작');
   check(await m.locator('#touch').isVisible(), '모바일: 터치 컨트롤 표시');
+  check(await m.locator('#touch .mark').isVisible(), '모바일: MARK 버튼 표시');
   const cdp = await mctx.newCDPSession(m);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
   const pos = () => m.evaluate(() => { const { P } = window.__sf; return { x: P.x, y: P.y, yaw: P.yaw, b: P.ammo.b }; });
