@@ -80,6 +80,72 @@ try {
   await page.screenshot({ path: resolve(out, 'play.png') });
   await page.keyboard.press('Tab'); await page.waitForTimeout(200);
   await page.screenshot({ path: resolve(out, 'map.png') });
+
+  // ---- 모바일: 터치 조작 + 외부 게임패드 ----
+  const mctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  await mctx.route('https://cdn.jsdelivr.net/npm/three@*/build/three.module.js',
+    r => r.fulfill({ path: resolve(root, 'node_modules/three/build/three.module.js'), contentType: 'application/javascript' }));
+  await mctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+  // 가짜 블루투스 패드: window.__fakePad.connected=true 로 연결
+  await mctx.addInitScript(() => {
+    const fp = window.__fakePad = { connected: false, id: 'Fake BT Pad', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0, pressed: false })) };
+    navigator.getGamepads = () => [fp.connected ? fp : null];
+  });
+  const m = await mctx.newPage();
+  m.on('pageerror', e => errors.push('mobile: ' + e));
+  m.on('console', x => { if (x.type() === 'error' && !/Failed to load resource/.test(x.text())) errors.push('mobile: ' + x.text()); });
+  await m.goto('file://' + resolve(root, 'index.html'));
+  await m.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  await m.screenshot({ path: resolve(out, 'mobile-title.png') });
+  await m.locator('#items .item').first().tap();
+  await m.waitForTimeout(1800);
+  check(await m.evaluate(() => window.__sf.state) === 'play', '모바일: 탭으로 새 런 시작');
+  check(await m.locator('#touch').isVisible(), '모바일: 터치 컨트롤 표시');
+  const cdp = await mctx.newCDPSession(m);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const pos = () => m.evaluate(() => { const { P } = window.__sf; return { x: P.x, y: P.y, yaw: P.yaw, b: P.ammo.b }; });
+  // 왼쪽 조이스틱을 위로 밀어 전진
+  let p0 = await pos();
+  await touch('touchStart', [{ x: 150, y: 260, id: 1 }]);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [{ x: 150, y: 260 - i * 12, id: 1 }]);
+  await m.waitForTimeout(600);
+  let p1 = await pos();
+  check(Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.3, `모바일: 조이스틱으로 이동 (${Math.hypot(p1.x - p0.x, p1.y - p0.y).toFixed(2)} 타일)`);
+  await m.screenshot({ path: resolve(out, 'mobile-play.png') });
+  // 조이스틱을 누른 채 오른쪽 드래그로 회전 (멀티터치)
+  await touch('touchStart', [{ x: 150, y: 200, id: 1 }, { x: 520, y: 150, id: 2 }]);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: 150, y: 200, id: 1 }, { x: 520 - i * 20, y: 150, id: 2 }]);
+  await touch('touchEnd', []);
+  await m.waitForTimeout(100);
+  p1 = await pos();
+  check(Math.abs(p1.yaw - p0.yaw) > 0.2, `모바일: 드래그로 회전 (${(p1.yaw - p0.yaw).toFixed(2)} rad)`);
+  // FIRE 버튼
+  const fb = await m.locator('#touch .fire').boundingBox();
+  await touch('touchStart', [{ x: fb.x + fb.width / 2, y: fb.y + fb.height / 2, id: 3 }]);
+  await m.waitForTimeout(400);
+  await touch('touchEnd', []);
+  const p2 = await pos();
+  check(p2.b < p1.b, `모바일: FIRE 버튼으로 사격 (총알 ${p1.b} → ${p2.b})`);
+  // 일시정지 버튼 → 메뉴, 계속하기
+  const pb = await m.locator('#touch .tpause').boundingBox();
+  await touch('touchStart', [{ x: pb.x + 20, y: pb.y + 20, id: 4 }]); await touch('touchEnd', []);
+  await m.waitForTimeout(150);
+  check(await m.evaluate(() => window.__sf.state) === 'pause', '모바일: II 버튼으로 일시정지');
+  await m.locator('#items .item').first().tap(); await m.waitForTimeout(150);
+  check(await m.evaluate(() => window.__sf.state) === 'play', '모바일: 탭으로 계속하기');
+  // 외부 패드 연결 → 스틱 입력 시 터치 UI 숨김, 패드로 이동
+  p0 = await pos();
+  await m.evaluate(() => { window.__fakePad.connected = true; window.__fakePad.axes[1] = -1; });
+  await m.waitForTimeout(500);
+  await m.evaluate(() => { window.__fakePad.axes[1] = 0; });
+  p1 = await pos();
+  check(Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.3, '모바일: 외부 패드로 이동');
+  check(!(await m.locator('#touch').isVisible()), '모바일: 패드 사용 중 터치 UI 숨김');
+  await touch('touchStart', [{ x: 600, y: 120, id: 5 }]); await touch('touchEnd', []);
+  await m.waitForTimeout(100);
+  check(await m.locator('#touch').isVisible(), '모바일: 화면을 만지면 터치 UI 복귀');
+  await mctx.close();
+
   check(errors.length === 0, `콘솔/페이지 에러 없음 (${errors.length})`);
   errors.slice(0, 10).forEach(e => console.log('   - ' + e));
 } catch (e) {

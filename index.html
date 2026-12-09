@@ -2,7 +2,9 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Seedfall 프로토타입</title>
 <meta name="claude:search" content="Seedfall은 웹 브라우저에서 바로 실행되는 랜덤맵 둠라이크 1인칭 슈팅 게임 프로토타입이다. 시드로 생성된 던전 층을 달리며 몬스터를 쏘고, 빨간 열쇠로 잠긴 문을 열어 출구로 내려간다. 저해상도 픽셀 3D 그래픽, 키보드·마우스와 게임패드 조작, 생성기 그래프를 보여주는 2D 디버그 지도를 갖췄다. 레트로 FPS, 로그라이트, 부머 슈터와 비슷하다.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +17,7 @@
    LAYOUT: 화면 전체가 게임, 메뉴는 가운데 패널 하나 */
 :root{color-scheme:dark;--bg:#070403;--ink:#f3e3cf;--rust:#ff7a1f;--blood:#d4261b;--dim:#a68b72}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font:17px/1.5 "Do Hyeon",system-ui,sans-serif}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font:17px/1.5 "Do Hyeon",system-ui,sans-serif;touch-action:manipulation;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -42,11 +44,34 @@ h1{margin:0;font:400 clamp(26px,7vw,44px)/1.05 "Press Start 2P",monospace;color:
 .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:18px;font-size:15px;color:var(--dim)}
 .keys b{display:block;color:var(--ink);font-weight:400;font-size:16px;margin-bottom:2px}
 .note{margin:14px 0 0;font-size:14px;color:#8a705a}
+/* 터치 조작 오버레이: 왼쪽 = 떠다니는 조이스틱, 오른쪽 = 드래그로 회전 + 버튼 */
+@media (max-height:480px){.panel{padding:14px 18px}h1{font-size:24px}.sub{margin:6px 0 8px}.item{min-height:38px;font-size:18px}}
+#touch{position:absolute;inset:0;display:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#touch.show{display:block}
+#touch .stk{position:absolute;width:120px;height:120px;margin:-60px 0 0 -60px;border:3px solid rgba(255,122,31,.45);border-radius:50%;background:rgba(20,10,6,.25);pointer-events:none;opacity:.35;transition:opacity .15s}
+#touch .stk.on{opacity:1}
+#touch .knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,122,31,.55);border:2px solid #ffd2a8}
+#touch .tb{position:absolute;display:grid;place-items:center;border-radius:50%;border:3px solid rgba(255,210,168,.55);background:rgba(20,10,6,.45);color:var(--ink);font:12px "Press Start 2P",monospace;pointer-events:auto}
+#touch .tb.on{background:rgba(255,122,31,.7);color:#140803}
+#touch .fire{width:96px;height:96px;right:calc(28px + env(safe-area-inset-right));bottom:calc(15vh + 22px);border-color:rgba(212,38,27,.8);background:rgba(120,14,8,.45)}
+#touch .use{width:64px;height:64px;right:calc(140px + env(safe-area-inset-right));bottom:calc(15vh + 22px)}
+#touch .weap{width:64px;height:64px;right:calc(40px + env(safe-area-inset-right));bottom:calc(15vh + 134px)}
+#touch .tmap,#touch .tpause{width:48px;height:48px;top:calc(12px + env(safe-area-inset-top));border-radius:8px}
+#touch .tpause{right:calc(12px + env(safe-area-inset-right))}
+#touch .tmap{right:calc(70px + env(safe-area-inset-right))}
 </style>
 <div id="wrap">
   <canvas id="gl"></canvas>
   <canvas id="hud"></canvas>
   <canvas id="map"></canvas>
+  <div id="touch" aria-hidden="true">
+    <div class="stk"><div class="knob"></div></div>
+    <div class="tb fire" data-a="fire">FIRE</div>
+    <div class="tb use" data-a="use">USE</div>
+    <div class="tb weap" data-a="weap">1/2</div>
+    <div class="tb tmap" data-a="map">MAP</div>
+    <div class="tb tpause" data-a="pause">II</div>
+  </div>
   <div id="menu" class="show">
     <div class="panel">
       <h1 id="mtitle">SEEDFALL</h1>
@@ -56,8 +81,9 @@ h1{margin:0;font:400 clamp(26px,7vw,44px)/1.05 "Press Start 2P",monospace;color:
       <div class="keys">
         <div><b>키보드 · 마우스</b>WASD 이동 · 마우스/←→ 회전<br>클릭·Ctrl 사격 · E/Space 문 열기<br>1·2·휠 무기 · Tab 지도 · Esc 일시정지</div>
         <div><b>게임패드</b>왼스틱 이동 · 오른스틱 회전<br>RT·RB 사격 · A/X 문 열기<br>Y·LB 무기 · Back 지도 · Start 일시정지</div>
+        <div><b>터치</b>왼쪽 엄지로 이동 · 오른쪽 드래그로 회전<br>FIRE 누른 채 드래그하면 쏘며 회전<br>USE 문 열기 · 1/2 무기 · MAP · II 일시정지</div>
       </div>
-      <p class="note">패드는 버튼을 한 번 눌러야 인식돼요. 미리보기 창에서 마우스 잠금이나 패드가 막히면 새 탭에서 열어 주세요. 터치 조작은 아직 없습니다.</p>
+      <p class="note">패드는 버튼을 한 번 눌러야 인식돼요. 휴대폰·태블릿에 블루투스 패드를 연결해도 되고, 패드를 쓰는 동안엔 터치 버튼이 숨었다가 화면을 만지면 다시 나타나요. 휴대폰은 가로 화면을 권장해요. 미리보기 창에서 마우스 잠금이나 패드가 막히면 새 탭에서 열어 주세요.</p>
     </div>
   </div>
 </div>
@@ -271,9 +297,10 @@ const SFX={pistol:()=>{noise(.14,2600,.45);tone(170,60,.09,'square',.15)},shotgu
 const play=k=>{try{SFX[k]()}catch(e){}};
 
 /* ================= 입력 레이어: 장치 → 액션 ================= */
-const S={sens:1,dz:.15};try{Object.assign(S,JSON.parse(localStorage.getItem('seedfall.settings')||'{}'))}catch(e){}
+const S={sens:1,dz:.15,tsens:1};try{Object.assign(S,JSON.parse(localStorage.getItem('seedfall.settings')||'{}'))}catch(e){}
 const saveS=()=>{try{localStorage.setItem('seedfall.settings',JSON.stringify(S))}catch(e){}};
-const keys=new Set();let mouseDX=0,mouseDown=false,lastDev='kb',pad=null,padPrev=[],holdT=0,navT=0,navHeld=false,lockFailMsg=false;
+const COARSE=matchMedia('(pointer:coarse)').matches;
+const keys=new Set();let mouseDX=0,mouseDown=false,lastDev=COARSE?'touch':'kb',pad=null,padPrev=[],holdT=0,navT=0,navHeld=false,lockFailMsg=false;
 const edge={use:0,next:0,prev:0,w1:0,w2:0,map:0,pause:0};
 function pollPad(){pad=null;try{for(const g of navigator.getGamepads?navigator.getGamepads():[])if(g&&g.connected){pad=g;break}}catch(e){}}
 const bv=i=>{const b=pad&&pad.buttons[i];return b?(typeof b==='object'?b.value:+b):0};
@@ -287,6 +314,8 @@ function readActions(dt){
   if(keys.has('ArrowLeft'))A.turn+=2.6*S.sens*dt;if(keys.has('ArrowRight'))A.turn-=2.6*S.sens*dt;
   A.turn-=mouseDX*.0022*S.sens;mouseDX=0;
   A.fire=mouseDown||keys.has('ControlLeft')||keys.has('ControlRight')||keys.has('KeyJ');
+  if(TS.stick){A.mx+=TS.sx;A.my-=TS.sy}
+  A.turn-=TS.dx*.0065*S.tsens;TS.dx=0;if(TS.fire.size)A.fire=true;
   if(pad){const [lx,ly]=stick(ax(0),ax(1));A.mx+=lx;A.my-=ly;
     let rx=ax(2),d=Math.abs(rx),v=d<S.dz?0:Math.min(1,(d-S.dz)/(1-S.dz));v=v*v;           // 응답 곡선
     holdT=v>.9?holdT+dt:0;const boost=1+Math.min(.6,Math.max(0,holdT-.2)*1.5);           // 끝까지 밀면 가속
@@ -308,12 +337,42 @@ addEventListener('keydown',e=>{audio();
 addEventListener('keyup',e=>keys.delete(e.code));
 addEventListener('blur',()=>{keys.clear();mouseDown=false});
 addEventListener('mousemove',e=>{if(document.pointerLockElement===glc){mouseDX+=e.movementX;lastDev='kb'}});
-glc.addEventListener('mousedown',e=>{audio();if(state!=='play')return;lastDev='kb';if(document.pointerLockElement!==glc&&!lockFailMsg){tryLock();return}if(e.button===0)mouseDown=true});
+glc.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')return;audio();if(state!=='play')return;lastDev='kb';if(document.pointerLockElement!==glc&&!lockFailMsg){tryLock();return}if(e.button===0)mouseDown=true});
 addEventListener('mouseup',()=>mouseDown=false);
 addEventListener('wheel',e=>{if(state==='play'){if(e.deltaY>0)edge.next=1;else edge.prev=1}},{passive:true});
 function tryLock(){try{const r=glc.requestPointerLock();if(r&&r.catch)r.catch(()=>{if(!lockFailMsg){msg('마우스 잠금이 막혔어요. ←/→ 키로 돌거나 새 탭에서 여세요');lockFailMsg=true}})}catch(e){}}
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&state==='play'&&lastDev==='kb')openMenu('pause')});
 addEventListener('gamepadconnected',e=>msg('게임패드 연결: '+e.gamepad.id.slice(0,28)));
+/* 터치: 포인터 이벤트 → TS 상태 (readActions가 읽음), 버튼은 edge로 */
+const touchEl=$('#touch'),stkEl=touchEl.querySelector('.stk'),knobEl=touchEl.querySelector('.knob');
+const TS={stick:null,sx:0,sy:0,ox:0,oy:0,look:new Map(),dx:0,fire:new Set()},STK_R=56;
+function stickHome(){stkEl.style.left=`calc(${Math.round(innerWidth*.16)}px + env(safe-area-inset-left))`;stkEl.style.top=Math.round(innerHeight*.62)+'px'}
+function resetTouch(){TS.stick=null;TS.sx=TS.sy=TS.dx=0;TS.look.clear();TS.fire.clear();stkEl.classList.remove('on');knobEl.style.transform='';stickHome();
+  for(const b of touchEl.querySelectorAll('.tb'))b.classList.remove('on')}
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch'||e.pointerType==='pen'){lastDev='touch';audio()}},true);
+touchEl.addEventListener('pointerdown',e=>{e.preventDefault();lastDev='touch';try{touchEl.setPointerCapture(e.pointerId)}catch(err){}
+  const b=e.target.closest('.tb'),a=b&&b.dataset.a;
+  if(a){b.classList.add('on');
+    if(a==='fire'){TS.fire.add(e.pointerId);TS.look.set(e.pointerId,{x:e.clientX,b})}       // 사격 버튼은 누른 채 끌면 회전도 된다
+    else{TS.look.set(e.pointerId,{x:e.clientX,b,tap:true});
+      if(a==='use')edge.use=1;else if(a==='weap')edge.next=1;else if(a==='map')edge.map=1;else if(a==='pause')edge.pause=1}
+    return}
+  if(!TS.stick&&e.clientX<innerWidth*.45){TS.stick=e.pointerId;TS.ox=e.clientX;TS.oy=e.clientY;
+    stkEl.style.left=e.clientX+'px';stkEl.style.top=e.clientY+'px';stkEl.classList.add('on');return}
+  TS.look.set(e.pointerId,{x:e.clientX})});
+touchEl.addEventListener('pointermove',e=>{
+  if(e.pointerId===TS.stick){let dx=e.clientX-TS.ox,dy=e.clientY-TS.oy;const m=Math.hypot(dx,dy);if(m>STK_R){dx*=STK_R/m;dy*=STK_R/m}
+    knobEl.style.transform=`translate(${dx}px,${dy}px)`;const n=Math.hypot(dx,dy)/STK_R,k=n<.12?0:Math.min(1,(n-.12)/.8)/(n||1);
+    TS.sx=dx/STK_R*k;TS.sy=dy/STK_R*k;return}
+  const L=TS.look.get(e.pointerId);if(L&&!L.tap){TS.dx+=e.clientX-L.x;L.x=e.clientX}});
+function touchEnd(e){if(e.pointerId===TS.stick){TS.stick=null;TS.sx=TS.sy=0;stkEl.classList.remove('on');knobEl.style.transform='';stickHome()}
+  const L=TS.look.get(e.pointerId);if(L){if(L.b)L.b.classList.remove('on');TS.look.delete(e.pointerId)}TS.fire.delete(e.pointerId)}
+for(const t of ['pointerup','pointercancel','lostpointercapture'])touchEl.addEventListener(t,touchEnd);
+touchEl.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('resize',()=>{if(!TS.stick)stickHome()});stickHome();
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&state==='play')openMenu('pause')});
+function goFullscreen(){if(!COARSE||document.fullscreenElement)return;   // 모바일에서만, 사용자 탭 안에서 호출
+  try{const r=document.documentElement.requestFullscreen?.({navigationUI:'hide'});r&&r.then(()=>screen.orientation?.lock?.('landscape')).catch(()=>{})}catch(e){}}
 function rumble(s,w,ms){try{const v=pad&&pad.vibrationActuator;if(v&&v.playEffect)v.playEffect('dual-rumble',{duration:ms,strongMagnitude:s,weakMagnitude:w}).catch(()=>{})}catch(e){}}
 
 /* ================= 게임 상태 ================= */
@@ -342,7 +401,8 @@ function openDoor(d,byPlayer){const D=level.doors[d];if(D.open>0||D.opening)retu
 
 function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0};
   try{history.replaceState(null,'','#'+run.seed)}catch(e){}
-  P={hp:100,ammo:{b:50,s:0},has:{pistol:true,shotgun:false},cur:'pistol'};loadFloor();closeMenu();}
+  P={hp:100,ammo:{b:50,s:0},has:{pistol:true,shotgun:false},cur:'pistol'};loadFloor();closeMenu();
+  if(lastDev==='touch'&&innerHeight>innerWidth)msg('가로로 돌리면 더 넓게 보여요');}
 function loadFloor(){
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,!P.has.shotgun);
   if(group){scene.remove(group);disposeGroup(group)}
@@ -366,7 +426,7 @@ function buildFlow(){const D=new Int16Array(MW*MH).fill(32767),q=new Int32Array(
 function puff(x,y,z,color,sz=.35){const s=sprite(SPR.puff,sz,sz);s.material.color.set(color);s.position.set(x,z,y);group.add(s);puffs.push({s,t:.25,sz})}
 function fire(){const W=WEAP[P.cur];if(P.ammo[W.ammo]<W.use){play('click');P.cool=.3;if(P.cur==='shotgun'&&P.ammo.b>0)P.cur='pistol';msg('탄약이 없다');return}
   P.ammo[W.ammo]-=W.use;P.cool=W.cool;P.recoil=1;P.flash=.08;play(P.cur);rumble(P.cur==='shotgun'?.8:.25,.5,P.cur==='shotgun'?160:70);
-  const assist=lastDev==='pad'?1.6:1;
+  const assist=lastDev==='pad'||lastDev==='touch'?1.6:1;
   for(let k=0;k<W.pel;k++){const a=P.yaw+(Math.random()*2-1)*W.spr,dx=-Math.sin(a),dy=-Math.cos(a),wd=castRay(P.x,P.y,dx,dy,40);
     let best=null,bt=wd;for(const e of ents){if(e.st==='dead')continue;const rx=e.x-P.x,ry=e.y-P.y,t=rx*dx+ry*dy;if(t<=0||t>bt)continue;
       if(Math.abs(rx*dy-ry*dx)<e.r*assist+.05){best=e;bt=t}}
@@ -517,7 +577,7 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
 /* ================= 메뉴 (패드로도 조작) ================= */
 const menuEl=$('#menu'),itemsEl=$('#items');let MI=[],focus=0,menuKind='title';
 const menuOpen=()=>menuEl.classList.contains('show');
-function openMenu(kind){menuKind=kind;if(kind!=='title')state=kind==='dead'?'dead':'pause';focus=0;
+function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind==='dead'?'dead':'pause';focus=0;
   if(document.pointerLockElement)document.exitPointerLock();
   const rng=(lab,k,min,max,st)=>({type:'range',lab,k,min,max,st});
   const seedIn=(lab)=>({type:'seed',lab});
@@ -525,8 +585,9 @@ function openMenu(kind){menuKind=kind;if(kind!=='title')state=kind==='dead'?'dea
   $('#mtitle').textContent=kind==='dead'?'YOU DIED':kind==='pause'?'PAUSED':'SEEDFALL';
   $('#msub').textContent=kind==='title'?'랜덤맵 둠라이크 · 프로토타입 v0.1':`시드 ${run.seed}`;
   $('#stats').textContent=kind==='dead'?`${run.floor}층에서 쓰러졌다 · 처치 ${run.kills}`:'';
-  MI=kind==='title'?[fresh,seedIn('시드로 시작'),rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01)]
-    :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{showMap=!showMap;closeMenu()}},again,fresh,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01)]
+  const tset=COARSE||navigator.maxTouchPoints>0?[rng('터치 회전 감도','tsens',.3,3,.1)]:[];
+  MI=kind==='title'?[fresh,seedIn('시드로 시작'),rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
+    :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{showMap=!showMap;closeMenu()}},again,fresh,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :[again,fresh,seedIn('다른 시드로')];
   itemsEl.innerHTML='';
   MI.forEach((it,i)=>{const r=document.createElement('div');r.className='item';const lab=document.createElement('span');lab.className='lab';lab.textContent=it.lab;r.append(lab);
@@ -536,7 +597,7 @@ function openMenu(kind){menuKind=kind;if(kind!=='title')state=kind==='dead'?'dea
       it.inp.onfocus=()=>{focus=i;paint()};it.inp.onclick=ev=>ev.stopPropagation();r.append(it.inp)}
     r.onclick=()=>{focus=i;activate()};r.onmouseenter=()=>{focus=i;paint()};it.el=r;itemsEl.append(r)});
   menuEl.classList.add('show');paint()}
-function closeMenu(){menuEl.classList.remove('show');state='play';if(document.activeElement)document.activeElement.blur?.();for(const k of Object.keys(edge))edge[k]=0;if(lastDev==='kb')tryLock()}
+function closeMenu(){menuEl.classList.remove('show');state='play';resetTouch();if(document.activeElement)document.activeElement.blur?.();for(const k of Object.keys(edge))edge[k]=0;if(lastDev==='kb')tryLock();else if(lastDev==='touch')goFullscreen()}
 function paint(){MI.forEach((it,i)=>{it.el.classList.toggle('on',i===focus);if(it.out)it.out.textContent=S[it.k].toFixed(2)});
   const it=MI[focus];if(it.type==='seed'&&lastDev==='kb')it.inp.focus();else if(document.activeElement&&document.activeElement.tagName==='INPUT')document.activeElement.blur()}
 function adjust(d){const it=MI[focus];if(it.type!=='range')return;S[it.k]=Math.round(Math.min(it.max,Math.max(it.min,S[it.k]+d*it.st))*100)/100;saveS();paint();play('click')}
@@ -557,6 +618,7 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   if(menuOpen())padMenu(dt);
   try{update(dt)}catch(err){console.error(err)}
   padPrev=pad?pad.buttons.map(b=>typeof b==='object'?b.value:+b):[];
+  touchEl.classList.toggle('show',state==='play'&&!menuOpen()&&lastDev==='touch');
   renderer.render(scene,camera);drawHUD();drawMap();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
 window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},startRun,hashStr};
