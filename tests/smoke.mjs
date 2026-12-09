@@ -91,6 +91,22 @@ try {
   check(dres[0].solid === dres[2].solid && dres[2].solid === dres[4].solid, '난이도가 달라도 같은 시드 = 같은 맵');
   check(dres[0].n < dres[2].n && dres[2].n === dres[4].n, `난이도별 적 수 (아주 쉬움 ${dres[0].n} < 보통 ${dres[2].n} = 악몽 ${dres[4].n})`);
   check(dres[0].hp < dres[2].hp && dres[2].hp < dres[4].hp, '난이도별 적 체력 배율');
+  // 10층 클리어 → 클리어 화면 → 계속 내려가기(끝없는 아래)에서 적이 세진다
+  await page.evaluate(() => { const sf = window.__sf; sf.S.diff = 2; sf.startRun('GOALTEST'); });
+  await page.waitForTimeout(200);
+  const mawHp1 = await page.evaluate(() => window.__sf.FOE.maw.hp);
+  await page.evaluate(() => { const sf = window.__sf; sf.run.floor = 10; sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.__sf.state) === 'clear' && (await page.locator('#mtitle').textContent()) === 'CLEARED', '10층 출구 → 클리어 화면');
+  await page.screenshot({ path: resolve(out, 'clear.png') });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(300);
+  const deep = await page.evaluate(() => { const sf = window.__sf, m = sf.ents.filter(e => e.type === 'maw');
+    return { st: sf.state, floor: sf.run.floor, endless: sf.run.endless, maw: m.length ? m[0].hp : null }; });
+  check(deep.st === 'play' && deep.floor === 11 && deep.endless, `계속 내려가기 → 11층 무한 모드 (${deep.floor}층)`);
+  check(deep.maw === null || deep.maw > mawHp1, `무한 모드 적 강화 (maw 체력 ${mawHp1} → ${deep.maw})`);
+  await page.evaluate(() => { const sf = window.__sf; sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.__sf.state === 'play' && window.__sf.run.floor === 12), '무한 모드에선 클리어 화면 없이 계속');
   // 지도 사용 설정을 끄면 Tab으로 지도가 열리지 않는다
   await page.evaluate(() => { window.__sf.S.map = 0; window.__sf.startRun('MAPOFF'); });
   await page.waitForTimeout(300);
