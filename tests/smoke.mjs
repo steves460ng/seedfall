@@ -226,7 +226,8 @@ try {
     if (!n) return null; Object.assign(sf.P, { x: n.cx + 1, y: n.cy + 1, z: L.fh[(n.cy + 1) * L.w + n.cx + 1], vz: 0 }); return { x: L.start.x, y: L.start.y }; });
   check(!!dn, '4층에 정전 방');
   if (dn) {
-    await page.waitForFunction(() => window.__sf.fog < 6, null, { timeout: 5000 }).catch(() => {});
+    // 들어선 직후 .7초는 형광등이 깜빡여 안개가 4↔21을 오간다: 깜빡임이 끝나고 어두워진 뒤를 본다
+    await page.waitForFunction(() => window.__sf.P.darkT <= 0 && window.__sf.fog < 6, null, { timeout: 5000 }).catch(() => {});
     const f1 = await page.evaluate(() => window.__sf.fog);
     await page.evaluate(d => { const P = window.__sf.P; P.x = d.x; P.y = d.y; }, dn);
     await page.waitForFunction(() => window.__sf.fog > 18, null, { timeout: 5000 }).catch(() => {});
