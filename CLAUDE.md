@@ -44,7 +44,7 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 4. **패드만으로 끝까지 플레이할 수 있어야 한다.** 메뉴, 설정, 재시작 모두 패드로 조작 가능해야 한다 (`padMenu()`).
 5. **에셋 라이선스.** 둠 원작 리소스(텍스처, 스프라이트, 사운드)는 절대 쓰지 않는다. 현재 그래픽과 소리는 전부 코드로 생성한다. 외부 에셋을 넣는다면 CC0 또는 호환 라이선스만, 출처를 README에 기록한다.
 6. **외부 의존성은 CDN 한 곳으로 고정.** three.js는 `cdn.jsdelivr.net/npm/three@0.160.0`에서 불러오고 `package.json`의 버전과 맞춘다. 버전을 올리면 두 곳 모두.
-7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, run, S, startRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
+7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, run, showMap, S, startRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
 
 ## 밸런스
 

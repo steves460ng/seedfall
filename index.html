@@ -297,7 +297,7 @@ const SFX={pistol:()=>{noise(.14,2600,.45);tone(170,60,.09,'square',.15)},shotgu
 const play=k=>{try{SFX[k]()}catch(e){}};
 
 /* ================= 입력 레이어: 장치 → 액션 ================= */
-const S={sens:1,dz:.15,tsens:1,tmode:0,diff:2};   // tmode: 조이스틱 좌우 0=옆걸음(현대식) 1=회전(둠식)try{Object.assign(S,JSON.parse(localStorage.getItem('seedfall.settings')||'{}'))}catch(e){}
+const S={sens:1,dz:.15,tsens:1,tmode:0,diff:2,map:1};   // map: 디버그 지도 사용 0=끔 1=켬   // tmode: 조이스틱 좌우 0=옆걸음(현대식) 1=회전(둠식)try{Object.assign(S,JSON.parse(localStorage.getItem('seedfall.settings')||'{}'))}catch(e){}
 const saveS=()=>{try{localStorage.setItem('seedfall.settings',JSON.stringify(S))}catch(e){}};
 const COARSE=matchMedia('(pointer:coarse)').matches;
 const keys=new Set();let mouseDX=0,mouseDown=false,lastDev=COARSE?'touch':'kb',pad=null,padPrev=[],holdT=0,tHoldT=0,navT=0,navHeld=false,lockFailMsg=false;
@@ -347,7 +347,7 @@ function tryLock(){try{const r=glc.requestPointerLock();if(r&&r.catch)r.catch(()
 document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&state==='play'&&lastDev==='kb')openMenu('pause')});
 addEventListener('gamepadconnected',e=>msg('게임패드 연결: '+e.gamepad.id.slice(0,28)));
 /* 터치: 포인터 이벤트 → TS 상태 (readActions가 읽음), 버튼은 edge로 */
-const touchEl=$('#touch'),stkEl=touchEl.querySelector('.stk'),knobEl=touchEl.querySelector('.knob');
+const touchEl=$('#touch'),tmapEl=touchEl.querySelector('.tmap'),stkEl=touchEl.querySelector('.stk'),knobEl=touchEl.querySelector('.knob');
 const TS={stick:null,sx:0,sy:0,ox:0,oy:0,look:new Map(),dx:0,fire:new Set()},STK_R=56;
 function stickHome(){stkEl.style.left=`calc(${Math.round(innerWidth*.16)}px + env(safe-area-inset-left))`;stkEl.style.top=Math.round(innerHeight*.62)+'px'}
 function resetTouch(){TS.stick=null;TS.sx=TS.sy=TS.dx=0;TS.look.clear();TS.fire.clear();stkEl.classList.remove('on');knobEl.style.transform='';stickHome();
@@ -471,7 +471,8 @@ function update(dt){
   if(state!=='play')return;
   const A=readActions(dt);
   if(edge.pause){edge.pause=0;openMenu('pause');return}
-  if(edge.map){showMap=!showMap}
+  if(edge.map){if(S.map)showMap=!showMap;else msg('지도가 꺼져 있다 (설정에서 켤 수 있다)')}
+  if(!S.map)showMap=false;
   P.yaw+=A.turn;
   const fx=-Math.sin(P.yaw),fy=-Math.cos(P.yaw),rx=Math.cos(P.yaw),ry=-Math.sin(P.yaw);
   const sp=keys.has('ShiftLeft')?3.4:6.2,wx=(fx*A.my+rx*A.mx)*sp,wy=(fy*A.my+ry*A.mx)*sp,k=Math.min(1,dt*10);
@@ -606,9 +607,9 @@ function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind=
   $('#msub').textContent=kind==='title'?'랜덤맵 둠라이크 · 프로토타입 v0.1':`시드 ${run.seed}`;
   $('#stats').textContent=kind==='dead'?`${run.floor}층에서 쓰러졌다 · 처치 ${run.kills} · ${DIFF.name[run.diff]}`:'';
   const tset=COARSE||navigator.maxTouchPoints>0?[{type:'choice',lab:'조이스틱 좌우',k:'tmode',opts:['옆걸음','회전']},rng('터치 회전 감도','tsens',.3,3,.1)]:[];
-  const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name});
-  MI=kind==='title'?[fresh,seedIn('시드로 시작'),diff('난이도'),rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
-    :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{showMap=!showMap;closeMenu()}},again,fresh,diff('난이도 (새 런부터)'),rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
+  const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name}),mapSet={type:'choice',lab:'지도 사용',k:'map',opts:['끔','켬']};
+  MI=kind==='title'?[fresh,seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
+    :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},...(S.map?[{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{if(S.map)showMap=!showMap;closeMenu()}}]:[]),again,fresh,diff('난이도 (새 런부터)'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :[again,fresh,seedIn('다른 시드로'),diff('난이도')];
   itemsEl.innerHTML='';
   MI.forEach((it,i)=>{const r=document.createElement('div');r.className='item';const lab=document.createElement('span');lab.className='lab';lab.textContent=it.lab;r.append(lab);
@@ -640,10 +641,11 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   if(menuOpen())padMenu(dt);
   try{update(dt)}catch(err){console.error(err)}
   padPrev=pad?pad.buttons.map(b=>typeof b==='object'?b.value:+b):[];
+  tmapEl.style.display=S.map?'':'none';
   touchEl.classList.toggle('show',state==='play'&&!menuOpen()&&lastDev==='touch');
   renderer.render(scene,camera);drawHUD();drawMap();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
-window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},S,startRun,hashStr};
+window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},S,startRun,hashStr};
 </script>
 </body>
 </html>

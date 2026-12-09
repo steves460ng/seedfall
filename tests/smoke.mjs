@@ -91,6 +91,14 @@ try {
   check(dres[0].solid === dres[2].solid && dres[2].solid === dres[4].solid, '난이도가 달라도 같은 시드 = 같은 맵');
   check(dres[0].n < dres[2].n && dres[2].n === dres[4].n, `난이도별 적 수 (아주 쉬움 ${dres[0].n} < 보통 ${dres[2].n} = 악몽 ${dres[4].n})`);
   check(dres[0].hp < dres[2].hp && dres[2].hp < dres[4].hp, '난이도별 적 체력 배율');
+  // 지도 사용 설정을 끄면 Tab으로 지도가 열리지 않는다
+  await page.evaluate(() => { window.__sf.S.map = 0; window.__sf.startRun('MAPOFF'); });
+  await page.waitForTimeout(300);
+  await page.keyboard.press('Tab'); await page.waitForTimeout(200);
+  check(!(await page.evaluate(() => window.__sf.showMap)), '지도 사용 끔: Tab으로 지도 안 열림');
+  await page.evaluate(() => { window.__sf.S.map = 1; });
+  await page.keyboard.press('Tab'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.__sf.showMap), '지도 사용 켬: Tab으로 지도 열림');
 
   // ---- 모바일: 터치 조작 + 외부 게임패드 ----
   const mctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
