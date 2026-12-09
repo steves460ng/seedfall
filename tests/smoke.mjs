@@ -125,6 +125,22 @@ try {
   check(dres[0].solid === dres[2].solid && dres[2].solid === dres[4].solid, '난이도가 달라도 같은 시드 = 같은 맵');
   check(dres[0].n < dres[2].n && dres[2].n === dres[4].n, `난이도별 적 수 (아주 쉬움 ${dres[0].n} < 보통 ${dres[2].n} = 악몽 ${dres[4].n})`);
   check(dres[0].hp < dres[2].hp && dres[2].hp < dres[4].hp, '난이도별 적 체력 배율');
+  // 탄약 아이템은 1/8만 남고, 적은 층당 최대 3마리에 3배 이상 강하다
+  const ammoR = await page.evaluate(() => { const sf = window.__sf; sf.S.diff = 2; let gen = 0, kept = 0, strong = true, max = 0;
+    for (let k = 0; k < 40; k++) { sf.startRun('AMMO' + k); const a = t => t.kind === 'clip' || t.kind === 'shells';
+      gen += sf.level.items.filter(a).length; kept += sf.items.filter(a).length; max = Math.max(max, sf.ents.length);
+      for (const e of sf.ents) if (e.hp < sf.FOE[e.type].hp * 3) strong = false; }
+    return { gen, kept, strong, max }; });
+  check(ammoR.kept < ammoR.gen * .25 && ammoR.gen > 0, `탄약 아이템 1/8 (${ammoR.gen}개 중 ${ammoR.kept}개)`);
+  check(ammoR.strong && ammoR.max <= 3, `적 최대 3마리 (${ammoR.max}), 체력 3배 이상`);
+  // 적은 플레이어를 못 봐도 층을 떠돌고, 죽으면 되살아난다
+  const wand = await page.evaluate(async () => { const sf = window.__sf; sf.startRun('WANDER'); sf.P.inv = 99;
+    const p0 = sf.ents.map(e => [e.x, e.y]); await new Promise(r => setTimeout(r, 2500));
+    const moved = Math.max(...sf.ents.map((e, i) => e.awake ? 0 : Math.hypot(e.x - p0[i][0], e.y - p0[i][1])));
+    const e = sf.ents[0]; e.hp = 0; e.st = 'dead'; e.respT = .1; await new Promise(r => setTimeout(r, 600));
+    return { moved, back: e.st !== 'dead' && e.hp > 0 && e.s.visible }; });
+  check(wand.moved > .5, `적이 배회한다 (${wand.moved.toFixed(2)} 타일)`);
+  check(wand.back, '죽은 적이 되살아난다');
   // 엔딩층: 난이도 범위 안에서 시드로 정해진다. 엔딩층 출구 → 탈출 화면 → 계속 올라가기(끝없는 위)에서 적이 세진다
   const goals = await page.evaluate(() => { const sf = window.__sf, r = {}, G = [[10, 14], [13, 18], [16, 24], [22, 30], [28, 36]]; let ok = true;
     for (let d = 0; d < 5; d++) { const seen = new Set(); for (let k = 0; k < 40; k++) { sf.S.diff = d; sf.startRun('G' + k); const g = sf.run.goal; seen.add(g);
