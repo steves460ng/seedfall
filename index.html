@@ -106,6 +106,12 @@ const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
 const locksFor=f=>f>=6?3:f>=3?2:1;
 // 층별 일방통행 낙하 수 (시도 횟수, 자리가 안 나면 평범한 루프가 된다): 1층 0, 2~4층 1, 5~7층 2, 8층~ 3
 const dropsFor=f=>f<2?0:Math.min(3,1+Math.floor((f-2)/3));
+// 꺼지는 바닥(밟으면 한 층 아래로 떨어진다): 1층 0, 2~5층 1, 6~9층 2 … 최대 4
+const trapsFor=f=>f<2?0:Math.min(4,1+Math.floor((f-2)/4));
+// 정전 방(들어가면 불이 꺼져 시야가 좁아진다): 1~2층 0, 3~6층 1, 7~10층 2 … 최대 4
+const darkFor=f=>f<3?0:Math.min(4,1+Math.floor((f-3)/4));
+// 층당 적 수: 적은 드물고 위협적인 존재 (1층 3마리 → 18층부터 12마리)
+const foesFor=f=>Math.min(12,3+Math.floor(f/2));
 // 열쇠 색: 인덱스 0 파랑, 1 노랑, 2 빨강. K개면 뒤에서 K개를 쓴다 (출구 앞 문은 늘 빨강)
 const KEYC=[{ko:'파란',en:'BLUE',hex:'#3a8bff',dk:'#1a3f9a'},{ko:'노란',en:'YELLOW',hex:'#ffd21a',dk:'#9a7a08'},{ko:'빨간',en:'RED',hex:'#ff2a2a',dk:'#b01b12'}];
 function generate(seedNum,floorNo,needShotgun){
@@ -113,7 +119,7 @@ function generate(seedNum,floorNo,needShotgun){
   const R=mulberry32(seedNum),ri=(a,b)=>a+Math.floor(R()*(b-a+1)),pick=a=>a[Math.floor(R()*a.length)];
   // 섞기는 반드시 이걸로: .sort(()=>R()-.5)는 브라우저(V8) 안에서 호출마다 결과가 달라질 수 있어 결정성이 깨진다
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-  const N=MW*MH,M={solid:new Uint8Array(N).fill(1),fh:new Float32Array(N),ch:new Float32Array(N),lt:new Float32Array(N),th:new Uint8Array(N),fl:new Uint8Array(N),slime:new Uint8Array(N),room:new Int16Array(N).fill(-1),door:new Int16Array(N).fill(-1),nodes:[],edges:[],doors:[],enemies:[],items:[],w:MW,h:MH};
+  const N=MW*MH,M={solid:new Uint8Array(N).fill(1),fh:new Float32Array(N),ch:new Float32Array(N),lt:new Float32Array(N),th:new Uint8Array(N),fl:new Uint8Array(N),slime:new Uint8Array(N),room:new Int16Array(N).fill(-1),door:new Int16Array(N).fill(-1),trap:new Uint8Array(N),nodes:[],edges:[],doors:[],enemies:[],items:[],w:MW,h:MH};
   const id=(x,y)=>y*MW+x;
   // 1) 메인 경로 (슬롯 그리드 위 랜덤 워크)
   let L=Math.min(24,Math.floor(SN*SN*.4),ri(5,6)+floorNo-1);   // 메인 경로 길이: 층마다 +1
@@ -144,8 +150,9 @@ function generate(seedNum,floorNo,needShotgun){
       keyNode=a;break}
     if(!keyNode)keyNode=cand[0];
     keyNode.keyColor=3-K+j;keyNodes.push(keyNode)}
-  // 3) 보너스 방
-  for(let s=ri(1,2)+Math.floor((floorNo-1)/2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);const b=addNode(...pick(freeNb(n)),'side');b.zone=n.zone;addEdge(n,b,'branch')}
+  // 3) 보너스 방: 적이 줄어든 만큼 헤맬 곳을 늘린다. 일부는 1~2칸 더 이어지는 막다른 가지
+  for(let s=ri(2,3)+Math.floor((floorNo-1)/2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);let b=addNode(...pick(freeNb(n)),'side');b.zone=n.zone;addEdge(n,b,'branch');
+    for(let d=ri(0,2);d>0;d--){const f=freeNb(b);if(!f.length)break;const c2=addNode(...pick(f),'side');c2.zone=n.zone;addEdge(b,c2,'branch');b=c2}}
   // 4) 루프: 그래프상 멀지만 붙어 있는 방을 잇는다 (출구 제외)
   const gdist=(a,b)=>{const d=new Map([[a,0]]),q=[a];while(q.length){const u=q.shift();for(const e of edges){const v=e.a===u?e.b:e.b===u?e.a:-1;if(v>=0&&!d.has(v)){d.set(v,d.get(u)+1);q.push(v)}}}return d.get(b)??99};
   // 4a) 일방통행 낙하 (루프보다 먼저 자리를 잡는다): 같은 구역, 붙어 있지만 그래프상 먼 두 방을 높은 복도로 잇는다. a쪽에서 계단으로 올라가 b로 뛰어내리고, b에선 못 올라간다.
@@ -217,9 +224,21 @@ function generate(seedNum,floorNo,needShotgun){
     drops++}
   M.drops=drops;
   for(const e of edges)delete e.cor;
+  // 6c) 트랩: 꺼지는 바닥(2×2)은 방 안, 복도가 지나는 십자선(cx,cy 줄)을 피해서 둔다 → 늘 돌아갈 수 있다
+  const onCross=(n,x,y)=>x===n.cx||x===n.cx+1||y===n.cy||y===n.cy+1;
+  const rooms=nodes.filter(n=>n.role!=='start'&&n.role!=='exit');
+  M.traps=0;
+  for(let t=trapsFor(floorNo),tries=0;t>0&&tries<60&&rooms.length;tries++){const n=pick(rooms);if(n.w<5||n.h<5)continue;
+    const x=n.x0+ri(0,n.w-2),y=n.y0+ri(0,n.h-2),c=[id(x,y),id(x+1,y),id(x,y+1),id(x+1,y+1)];
+    if([[x,y],[x+1,y],[x,y+1],[x+1,y+1]].some(([a,b])=>onCross(n,a,b)))continue;
+    if(c.some(i=>M.solid[i]||M.slime[i]||M.trap[i]||M.fh[i]!==M.fh[c[0]]))continue;
+    c.forEach(i=>M.trap[i]=1);M.traps++;t--}
+  // 정전 방: 넓은 방 위주
+  const big=shuffle(rooms.filter(n=>n.w*n.h>=36));
+  for(let k=0;k<Math.min(darkFor(floorNo),big.length);k++)big[k].dark=true;
   // 7) 내용물 배치
   const freeCell=(n,avoid=1.5)=>{for(let t=0;t<40;t++){const x=n.x0+ri(0,n.w-1),y=n.y0+ri(0,n.h-1),i=id(x,y);
-      if(M.solid[i]||M.slime[i])continue;if(DIRS.some(([dx,dy])=>M.solid[id(x+dx,y+dy)]))continue;
+      if(M.solid[i]||M.slime[i]||M.trap[i])continue;if(DIRS.some(([dx,dy])=>M.solid[id(x+dx,y+dy)]))continue;
       const px=x+.5,py=y+.5;if([...M.items,...M.enemies].some(o=>Math.hypot(o.x-px,o.y-py)<avoid))continue;return [px,py]}return null};
   const S0=nodes[0];M.start={x:S0.cx+1,y:S0.cy+1};
   const n1=nodes[1];M.start.yaw=Math.atan2(-(n1.cx-S0.cx),-(n1.cy-S0.cy));
@@ -229,14 +248,14 @@ function generate(seedNum,floorNo,needShotgun){
   if(needShotgun){const c=nodes.filter(n=>n.role==='side'||n.role==='key'||(n.role==='main'&&n.i>1));let p=freeCell(pick(c));for(const n of c){if(p)break;p=freeCell(n)}if(p)M.items.push({kind:'shotgun',x:p[0],y:p[1]})}   // 고른 방이 꽉 차면 다른 방에
   for(const n of nodes){
     if(n.role==='start')continue;
-    const loot=n.role==='side'?ri(2,3):ri(0,1);
+    const loot=n.role==='side'?ri(1,2):R()<.3?1:0;
     for(let k=0;k<loot;k++){const p=freeCell(n);if(p)M.items.push({kind:pick(['health','health','clip','shells','shells','medkit']),x:p[0],y:p[1]})}
-    let cnt=Math.max(0,Math.min(4,Math.round(n.w*n.h/32+Math.min(1,.15*(floorNo-1))-.45-R()*.9)));   // 방 수가 층마다 늘어나므로 방당 밀도는 천천히 (최대 +1)
-    if(n.role==='exit')cnt+=1;
-    for(let k=0;k<cnt;k++){const p=freeCell(n,1.2);if(!p)continue;
-      if(Math.hypot(p[0]-M.start.x,p[1]-M.start.y)<7)continue;
-      M.enemies.push({type:R()<Math.min(.55,.1+.07*floorNo)?'maw':'cinder',x:p[0],y:p[1]})}
   }
+  // 적: 층 전체에 몇 마리만, 시작 방 근처는 피한다
+  const foeRooms=nodes.filter(n=>n.role!=='start');
+  for(let k=foesFor(floorNo),tries=0;k>0&&tries<80;tries++){const p=freeCell(pick(foeRooms),1.2);if(!p)continue;
+    if(Math.hypot(p[0]-M.start.x,p[1]-M.start.y)<7)continue;
+    M.enemies.push({type:R()<Math.min(.55,.1+.07*floorNo)?'maw':'cinder',x:p[0],y:p[1]});k--}
   return M;
 }
 
@@ -273,8 +292,11 @@ const T={
   exit:mkTex('exit',(g)=>{g.fillStyle='#0a3a12';g.fillRect(0,0,64,64);g.strokeStyle='#4dff6a';g.lineWidth=3;g.strokeRect(4,4,56,56);g.fillStyle='#4dff6a';g.font='bold 14px monospace';g.textAlign='center';g.fillText('EXIT',32,37)}),
 };
 T.slime.anisotropy=1;
+T.crack=mkTex('crack',(g,R)=>{speck(g,R,64,64,'#4b4a46',.35);g.fillStyle='#2a2926';for(let i=0;i<64;i+=16){g.fillRect(i,0,1,64);g.fillRect(0,i,64,1)}
+  g.strokeStyle='#0d0c0b';g.lineWidth=2;for(let k=0;k<5;k++){let x=32,y=32;g.beginPath();g.moveTo(x,y);for(let s=0;s<5;s++){x+=(R()-.5)*22;y+=(R()-.5)*22;g.lineTo(x,y)}g.stroke()}});   // 꺼지는 바닥: 금 간 타일
+T.final=mkTex('final',(g)=>{const gr=g.createRadialGradient(32,32,2,32,32,32);gr.addColorStop(0,'#ffffff');gr.addColorStop(.5,'#fff2c0');gr.addColorStop(1,'#ffcf5a');g.fillStyle=gr;g.fillRect(0,0,64,64);g.strokeStyle='#ffffff';g.lineWidth=3;g.strokeRect(4,4,56,56)});   // 마지막 출구: 바깥 빛
 const LDOOR=KEYC.map((k,i)=>mkTex('ldoor'+i,(g,R)=>{speck(g,R,64,64,'#5d5f66',.3);g.fillStyle=k.dk;g.fillRect(0,22,64,20);g.fillStyle=k.hex;g.fillRect(0,22,64,2);g.fillRect(0,40,64,2);g.fillStyle='#ffe8c0';g.fillRect(24,28,10,8);g.fillRect(34,31,10,2);g.fillRect(40,31,2,5)}));
-const MAT={};for(const k of ['w0','w1','w2','w3','tile','dirt','ceil','slime','step'])MAT[k]=new THREE.MeshBasicMaterial({map:T[k],vertexColors:true,side:THREE.DoubleSide});
+const MAT={};for(const k of ['w0','w1','w2','w3','tile','dirt','ceil','slime','step','crack'])MAT[k]=new THREE.MeshBasicMaterial({map:T[k],vertexColors:true,side:THREE.DoubleSide});
 
 /* ---- 스프라이트 (오리지널 몬스터 2종) ---- */
 function cinder(f){return mkTex('cinder'+f,(g)=>{
@@ -314,7 +336,7 @@ function buildMesh(M){
   const wall=(n,a,b,ns,y0,y1,l)=>{const ua=ns?a[0]:a[1],ub=ns?b[0]:b[1];quad(n,[[a[0],y0,a[1]],[b[0],y0,b[1]],[b[0],y1,b[1]],[a[0],y1,a[1]]],[[ua,y0],[ub,y0],[ub,y1],[ua,y1]],l)};
   for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x;if(M.solid[i])continue;
     const f=M.fh[i],c=M.ch[i],l=M.lt[i];
-    quad(M.slime[i]?'slime':M.fl[i]?'dirt':'tile',[[x,f,y],[x+1,f,y],[x+1,f,y+1],[x,f,y+1]],[[x,y],[x+1,y],[x+1,y+1],[x,y+1]],l);
+    quad(M.slime[i]?'slime':M.trap&&M.trap[i]?'crack':M.fl[i]?'dirt':'tile',[[x,f,y],[x+1,f,y],[x+1,f,y+1],[x,f,y+1]],[[x,y],[x+1,y],[x+1,y+1],[x,y+1]],l);
     quad('ceil',[[x,c,y],[x+1,c,y],[x+1,c,y+1],[x,c,y+1]],[[x,y],[x+1,y],[x+1,y+1],[x,y+1]],l);
     const ed=[[0,-1,[x,y],[x+1,y],1],[1,0,[x+1,y],[x+1,y+1],0],[0,1,[x+1,y+1],[x,y+1],1],[-1,0,[x,y+1],[x,y],0]];
     for(const [dx,dy,a,b,ns] of ed){const nx=x+dx,ny=y+dy,sh=l*(ns?.8:1),wt='w'+M.th[i];
@@ -341,7 +363,9 @@ const SFX={pistol:()=>{noise(.14,2600,.45);tone(170,60,.09,'square',.15)},shotgu
   fire:()=>tone(320,110,.35,'sawtooth',.1),hurt:()=>tone(150,60,.22,'square',.25),pick:()=>tone(620,980,.09,'square',.12),
   door:()=>noise(.7,260,.35),die:()=>tone(220,40,.5,'sawtooth',.18),alert:()=>tone(200,340,.25,'triangle',.18),
   key:()=>{tone(520,520,.1,'square',.12);setTimeout(()=>tone(780,780,.15,'square',.12),110)},bite:()=>noise(.15,900,.4),click:()=>tone(900,700,.03,'square',.08),
-  exit:()=>{tone(300,900,.5,'triangle',.18)}};
+  exit:()=>{tone(300,900,.5,'triangle',.18)},
+  crack:()=>{noise(.35,1400,.35);setTimeout(()=>noise(.5,500,.4),180)},fall:()=>{tone(400,60,.9,'sawtooth',.16);noise(.9,300,.3)},
+  flick:()=>{tone(118,122,.35,'sawtooth',.05);noise(.06,3000,.12);setTimeout(()=>noise(.05,3000,.1),140)}};
 const play=k=>{try{SFX[k]()}catch(e){}};
 
 /* ================= 입력 레이어: 장치 → 액션 ================= */
@@ -445,8 +469,10 @@ const DIFF={name:['아주 쉬움','쉬움','보통','어려움','악몽'],
   ammo:[1.5,1.25,1,1,1]};     // 탄약 아이템과 시작 총알
 const dv=k=>DIFF[k][run?run.diff:S.diff];
 // 목표 층: 여기를 깨면 클리어. 계속 내려가면(무한 모드) 목표 층 아래로 한 층마다 적이 세진다
-const GOAL=10,DEEP={hp:.08,speed:.02,cool:.04,maxSpeed:1.3,minCool:.55};
-const deep=()=>run?Math.max(0,run.floor-GOAL):0;
+// 엔딩층: 난이도별 범위 안에서 시드로 정한다 (같은 시드+난이도면 같은 층). 화면에는 숨긴다
+const GOALS=[[10,14],[13,18],[16,24],[22,30],[28,36]],DEEP={hp:.08,speed:.02,cool:.04,maxSpeed:1.3,minCool:.55};
+const goalFor=(seed,d)=>{const [a,b]=GOALS[d];return a+hashStr(seed+':goal:'+d)%(b-a+1)};
+const deep=()=>run&&run.goal?Math.max(0,run.floor-run.goal):0;
 const dhp=()=>1+DEEP.hp*deep(),dspeed=()=>Math.min(DEEP.maxSpeed,1+DEEP.speed*deep()),dcool=()=>Math.max(DEEP.minCool,1-DEEP.cool*deep());
 const WEAP={pistol:{cool:.36,dmg:[10,15],pel:1,spr:.01,ammo:'b',use:1},shotgun:{cool:.95,dmg:[6,10],pel:7,spr:.085,ammo:'s',use:1}};
 function msg(t){message=t;msgT=3}
@@ -470,22 +496,28 @@ function openDoor(d,byPlayer){const D=level.doors[d];if(D.open>0||D.opening)retu
   if(D.locked){if(!byPlayer)return;const k=KEYC[D.color];if(!P.keys[D.color]){if(msgT<2)msg(k.ko+' 열쇠가 필요합니다');play('click');return}msg(k.ko+' 문을 열었다')}
   D.opening=true;play('door')}
 
-function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'floors'};wave=null;
+function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'floors',falls:0};run.goal=goalFor(run.seed,run.diff);wave=null;
   try{history.replaceState(null,'','#'+run.seed)}catch(e){}
   P={hp:100,ammo:{b:Math.round(50*dv('ammo')),s:0},has:{pistol:true,shotgun:false},cur:'pistol',inv:0};loadFloor();closeMenu();
   if(lastDev==='touch'&&innerHeight>innerWidth)msg('가로로 돌리면 더 넓게 보여요');}
-function loadFloor(){
+function loadFloor(fell){
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,!P.has.shotgun);
   if(group){scene.remove(group);disposeGroup(group)}
   setLevel(M);group=buildMesh(M);scene.add(group);
-  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
+  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0,fallT:0,dark:false,darkT:0});
+  if(fell){   // 꺼지는 바닥으로 떨어졌다: 아래층의 첫 구역(zone 0) 방 하나에 떨어진다 → 열쇠를 다시 모을 수 있다
+    const c=M.nodes.filter(n=>n.zone===0&&n.role!=='exit'),n=c[hashStr(run.seed+':fall:'+run.floor+':'+run.falls)%c.length];
+    P.x=n.cx+1;P.y=n.cy+1;P.z=1.2;P.vz=0}
+  if(M.pad&&run.floor===run.goal&&!run.endless){M.pad.material.map=T.final;M.pad.material.needsUpdate=true}
   const keep=dv('keep');   // 난이도로 적을 뺄 때도 시드 해시로 골라 같은 시드면 같은 적이 남는다
   ents=M.enemies.filter((e,i)=>keep>=1||(hashStr(run.seed+':'+run.floor+':'+i)%1000)/1000<keep).map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
     return {...e,z:floorAt(e.x,e.y,.3),hp:Math.round(FOE[e.type].hp*dv('hp')*dhp()),r:.32,st:'idle',t:0,cool:1+Math.random(),awake:false,anim:0,see:false,seeT:Math.random()*.3,s,bx:-1,hurtT:0}});
   items=M.items.map(it=>{const dims={key:[.45,.45],shotgun:[1,.5],medkit:[.6,.6]}[it.kind]||[.45,.45];const s=sprite(it.kind==='key'?SPR.key[it.color]:SPR[it.kind],...dims);group.add(s);
     s.position.set(it.x,level.fh[idx(it.x,it.y)]+.05,it.y);return {...it,s}});
   shots=[];puffs=[];flow=null;flowT=0;transT=1.6;
-  msg(`${run.floor}층 · `+(M.locks.length>1?`열쇠 ${M.locks.length}개(${M.locks.map(c=>KEYC[c].ko.slice(0,1)).join('·')})를 모아 출구로`:'빨간 열쇠를 찾아 출구로'));
+  const need=M.locks.length>1?`열쇠 ${M.locks.length}개(${M.locks.map(c=>KEYC[c].ko.slice(0,1)).join('·')})를 모아 위로`:'빨간 열쇠를 찾아 위로';
+  const left=run.endless?99:run.goal-run.floor;   // 엔딩층은 숨기고, 가까워지면 분위기로만 알려 준다
+  msg(fell?`바닥이 무너졌다! ${run.floor}층으로 떨어졌다`:left===0?`${run.floor}층 · 빛이 새어 들어온다. 이게 마지막 출구다`:left===1?`${run.floor}층 · 어딘가에서 바람이 분다`:left===2?`${run.floor}층 · 공기가 조금 달라졌다`:`${run.floor}층 · ${need}`);
 }
 
 /* ---- 웨이브 모드: 방 하나, 대형을 이뤄 좌우로 행진하며 다가오는 적, 점수와 목숨 ----
@@ -503,7 +535,7 @@ function makeArena(){const A=ARENA,W=A.w,H=A.h,N=W*H,M={arena:true,solid:new Uin
 function startArena(){run={seed:'WAVE',floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'arena',score:0,lives:ARENA.lives,nextLife:ARENA.extraEvery,wave:0};
   P={hp:100,ammo:{b:999,s:Math.round(16*dv('ammo'))},has:{pistol:true,shotgun:true},cur:'pistol',inv:0};
   const M=makeArena();if(group){scene.remove(group);disposeGroup(group)}setLevel(M);group=buildMesh(M);scene.add(group);
-  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:0,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
+  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:0,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0,fallT:0,dark:false,darkT:0});
   ents=[];items=[];shots=[];puffs=[];flow=null;flowT=0;wave=null;closeMenu();nextWave()}
 function mkEnt(type,x,y,extra){const k=1.3,s=sprite(SPR[type][0],(type==='maw'?1.25:type==='bonus'?.9:1.05)*k,(type==='maw'?1.05:type==='bonus'?.9:1.15)*k);group.add(s);   // 멀리서도 보이게 조금 크게
   return {type,x,y,z:0,hp:Math.max(1,Math.round(FOE[type].hp*dv('hp'))),r:type==='bonus'?.5:.32,st:'chase',t:0,cool:99,awake:true,anim:Math.random(),see:true,seeT:0,s,bx:-1,hurtT:0,...extra}}
@@ -598,6 +630,17 @@ function update(dt){
   P.cool-=dt;if(A.fire&&P.cool<=0)fire();
   P.recoil=Math.max(0,P.recoil-dt*5);P.flash-=dt;
   const ci=idx(P.x,P.y);if(level.slime[ci]&&P.z<=level.fh[ci]+.01){P.slimeT-=dt;if(P.slimeT<=0){P.slimeT=.6;hurtPlayer(4)}}
+  if(run.mode!=='arena'){
+    // 꺼지는 바닥: 밟으면 갈라지고 .5초 뒤에도 그 위에 서 있으면 한 층 아래로 떨어진다
+    const onTrap=i=>level.trap[i]&&P.z<=level.fh[i]+.05;
+    if(P.fallT>0){P.fallT-=dt;if(P.fallT<=0&&onTrap(idx(P.x,P.y))&&run.floor>1){run.floor--;run.falls++;play('fall');flashR=.5;rumble(1,.8,500);loadFloor(true);return}}
+    else if(onTrap(ci)){P.fallT=.5;play('crack');msg('바닥이 갈라진다!');rumble(.6,.3,300)}
+    // 정전 방: 들어서면 형광등이 깜빡이다 꺼지고 시야가 좁아진다, 나가면 돌아온다
+    const rm=level.room[ci],dk=rm>=0&&!!level.nodes[rm]?.dark;
+    if(dk&&!P.dark){P.darkT=.7;play('flick');if(!level.nodes[rm].seen){level.nodes[rm].seen=true;msg('불이 꺼졌다')}}
+    P.dark=dk;if(P.darkT>0)P.darkT-=dt;
+    const tgt=P.darkT>0?((time*14|0)%2?21:4):dk?4.5:21;
+    scene.fog.far+=(tgt-scene.fog.far)*(P.darkT>0?1:Math.min(1,dt*6));scene.fog.near=Math.min(3,scene.fog.far*.15)}
   for(const it of items){if(it.got)continue;if(Math.hypot(it.x-P.x,it.y-P.y)>.6)continue;
     let ok=true,t='';
     if(it.kind==='health'){if(P.hp>=100)ok=false;else{const h=Math.round(12*dv('heal'));P.hp=Math.min(100,P.hp+h);t='치료제 +'+h}}
@@ -608,7 +651,7 @@ function update(dt){
     else if(it.kind==='key'){P.keys[it.color]=true;t=KEYC[it.color].ko+' 열쇠 획득!';play('key')}
     if(ok){it.got=true;it.s.visible=false;flashY=.35;msg(t);if(it.kind!=='key')play('pick');rumble(.1,.4,60)}}
   if(run.mode==='arena')updWave(dt);
-  else if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===GOAL&&!run.endless){openMenu('clear');return}run.floor++;loadFloor();return}
+  else if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===run.goal&&!run.endless){openMenu('clear');return}run.floor++;loadFloor();return}
   flowT-=dt;if(flowT<=0||!flow){flowT=.25;buildFlow()}
   updEnts(dt);
   for(const k of Object.keys(edge))edge[k]=0;
@@ -683,8 +726,8 @@ function drawHUD(){
   col(W5*4,'FLOOR',String(run.floor),'#7dff8a')}
   if(pad){g.font=`${Math.round(fs*.55)}px "Press Start 2P",monospace`;g.fillStyle='#7dff8a';g.textAlign='right';g.fillText('PAD',W-4,H-bar-4)}
   if(msgT>0){g.textAlign='left';g.font=`${Math.round(fs*1.15)}px "Do Hyeon",sans-serif`;g.fillStyle=`rgba(0,0,0,.6)`;g.fillText(message,7,fs*1.6+1);g.fillStyle=`rgba(255,230,190,${Math.min(1,msgT)})`;g.fillText(message,6,fs*1.6)}
-  if(transT>0){g.globalAlpha=Math.min(1,transT);g.fillStyle='#000';g.fillRect(0,0,W,H-bar);g.textAlign='center';g.fillStyle='#ff7a1f';g.font=`${fs*1.6|0}px "Press Start 2P",monospace`;g.fillText(run.mode==='arena'?'WAVE '+run.wave:'FLOOR '+run.floor+(run.endless?'':' / '+GOAL),W/2,H*.42);
-    g.fillStyle='#a68b72';g.font=`${fs*.8|0}px "Press Start 2P",monospace`;g.fillText(run.mode==='arena'?'SCORE '+run.score:'SEED '+run.seed,W/2,H*.42+fs*2);g.font=`${fs*1.1|0}px "Do Hyeon",sans-serif`;g.fillText('난이도 '+DIFF.name[run.diff]+(run.mode==='arena'?'':run.floor===GOAL&&!run.endless?' · 마지막 층':run.endless?' · 끝없는 아래 +'+deep():''),W/2,H*.42+fs*3.6);g.globalAlpha=1}
+  if(transT>0){g.globalAlpha=Math.min(1,transT);g.fillStyle='#000';g.fillRect(0,0,W,H-bar);g.textAlign='center';g.fillStyle='#ff7a1f';g.font=`${fs*1.6|0}px "Press Start 2P",monospace`;g.fillText(run.mode==='arena'?'WAVE '+run.wave:'FLOOR '+run.floor,W/2,H*.42);
+    g.fillStyle='#a68b72';g.font=`${fs*.8|0}px "Press Start 2P",monospace`;g.fillText(run.mode==='arena'?'SCORE '+run.score:'SEED '+run.seed,W/2,H*.42+fs*2);g.font=`${fs*1.1|0}px "Do Hyeon",sans-serif`;g.fillText('난이도 '+DIFF.name[run.diff]+(run.mode==='arena'?'':run.floor===run.goal&&!run.endless?' · 빛이 보인다':run.endless?' · 끝없는 위 +'+deep():''),W/2,H*.42+fs*3.6);g.globalAlpha=1}
 }
 
 /* ================= 2D 디버그 지도: 생성 그래프 오버레이 ================= */
@@ -693,8 +736,8 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
   let x0=MW,y0=MH,x1=0,y1=0;for(let i=0;i<MW*MH;i++)if(!level.solid[i]){const x=i%MW,y=(i/MW)|0;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x+1);y1=Math.max(y1,y+1)}
   const bw=x1-x0+2,bh=y1-y0+2,top=46*DPR,cs=Math.max(2,Math.floor(Math.min((W-32*DPR)/bw,(H-top-60*DPR)/bh))),ox=((W-cs*bw)/2|0)-(x0-1)*cs,oy=top+((H-top-60*DPR-cs*bh)/2|0)-(y0-1)*cs;
   for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x;if(level.solid[i])continue;
-    if(level.slime[i])g.fillStyle='#3c8a28';else{const v=Math.round(70+(level.fh[i]+.5)*55);g.fillStyle=level.room[i]<0?`rgb(${v*.7|0},${v*.62|0},${v*.55|0})`:`rgb(${v},${v*.8|0},${v*.62|0})`}
-    g.fillRect(ox+x*cs,oy+y*cs,cs,cs);const d=level.door[i];if(d>=0){const D=level.doors[d];g.fillStyle=D.open>=1?'rgba(216,178,58,.35)':D.locked?KEYC[D.color].hex:'#d8b23a';g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}}
+    if(level.slime[i])g.fillStyle='#3c8a28';else if(level.trap&&level.trap[i])g.fillStyle='#7a2a18';else{const v=Math.round(70+(level.fh[i]+.5)*55);g.fillStyle=level.room[i]<0?`rgb(${v*.7|0},${v*.62|0},${v*.55|0})`:`rgb(${v},${v*.8|0},${v*.62|0})`}
+    g.fillRect(ox+x*cs,oy+y*cs,cs,cs);if(level.room[i]>=0&&level.nodes[level.room[i]]?.dark){g.fillStyle='rgba(10,10,40,.55)';g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}const d=level.door[i];if(d>=0){const D=level.doors[d];g.fillStyle=D.open>=1?'rgba(216,178,58,.35)':D.locked?KEYC[D.color].hex:'#d8b23a';g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}}
   const C=n=>[ox+(n.cx+1)*cs,oy+(n.cy+1)*cs];
   for(const e of level.edges){const [ax,ay]=C(level.nodes[e.a]),[bx,by]=C(level.nodes[e.b]);g.setLineDash(e.kind==='loop'?[6*DPR,5*DPR]:e.kind==='drop'?[2*DPR,4*DPR]:[]);
     g.strokeStyle=e.kind==='locked'?KEYC[e.lock].hex:{main:'#ff7a1f',branch:'#c9b8a0',loop:'#7dd3ff',drop:'#d07dff'}[e.kind];g.lineWidth=(e.kind==='main'||e.kind==='locked'?3:2)*DPR;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()
@@ -709,7 +752,7 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
   g.textAlign='left';g.textBaseline='alphabetic';g.fillStyle='#f3e3cf';g.font=`${18*DPR}px "Do Hyeon",sans-serif`;
   g.fillText(`생성 디버그 지도 · 시드 ${run.seed} · ${run.floor}층 · 방 ${level.nodes.length}개 · 루프 ${level.loops}개`,16*DPR,30*DPR);
   g.font=`${14*DPR}px "Do Hyeon",sans-serif`;g.fillStyle='#a68b72';
-  g.fillText('주황=메인  색 막대=잠긴 문(같은 색 K=열쇠)  하늘=루프  보라 화살표=낙하  베이지=가지  S 시작 · E 출구 · + 보너스  밝을수록 높음',16*DPR,H-22*DPR);
+  g.fillText('주황=메인  색 막대=잠긴 문(같은 색 K=열쇠)  하늘=루프  보라 화살표=낙하  적갈=꺼지는 바닥  어두운 방=정전  베이지=가지  S 시작 · E 출구 · + 보너스  밝을수록 높음',16*DPR,H-22*DPR);
 }
 
 /* ================= 메뉴 (패드로도 조작) ================= */
@@ -722,17 +765,17 @@ function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind=
   const arena=run&&run.mode==='arena';
   const again=arena?{type:'btn',lab:'웨이브 모드 다시',act:startArena}:{type:'btn',lab:'같은 시드로 다시',act:()=>startRun(run.seed)},fresh={type:'btn',lab:'층 모드 · 새 런 (랜덤 시드)',act:()=>startRun(randomSeed())};
   const waveBtn={type:'btn',lab:'웨이브 모드'+(bestOf(S.diff)?` (최고 ${bestOf(S.diff)})`:''),act:startArena};
-  $('#mtitle').textContent=kind==='dead'?'YOU DIED':kind==='pause'?'PAUSED':kind==='clear'?'CLEARED':'SEEDFALL';
+  $('#mtitle').textContent=kind==='dead'?'YOU DIED':kind==='pause'?'PAUSED':kind==='clear'?'ESCAPED':'SEEDFALL';
   $('#msub').textContent=kind==='title'?'랜덤맵 둠라이크 · 프로토타입 v0.1':arena?'웨이브 모드':`시드 ${run.seed}`;
   const tm=run?`${run.t/60|0}분 ${String(run.t%60|0).padStart(2,'0')}초`:'';
   $('#stats').textContent=kind==='dead'&&arena?`웨이브 ${run.wave} · 점수 ${run.score}${run.newBest?' (최고 기록!)':` · 최고 ${bestOf(run.diff)}`} · ${DIFF.name[run.diff]} · ${tm}`
-    :kind==='dead'?`${run.floor}층에서 쓰러졌다${run.endless?' (끝없는 아래)':''} · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}`
-    :kind==='clear'?`${GOAL}층 돌파! · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}\n계속 내려가면 끝없는 아래가 이어지고, 층마다 적이 더 세진다.`:'';
+    :kind==='dead'?`${run.floor}층에서 쓰러졌다${run.endless?' (끝없는 위)':''} · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}`
+    :kind==='clear'?`${run.goal}층을 올라 빠져나왔다 · 떨어진 횟수 ${run.falls} · ${DIFF.name[run.diff]} · ${tm}\n원하면 다시 안으로 들어가 끝없이 올라갈 수 있다. 층마다 더 위험해진다.`:'';
   const tset=COARSE||navigator.maxTouchPoints>0?[{type:'choice',lab:'조이스틱 좌우',k:'tmode',opts:['옆걸음','회전']},rng('터치 회전 감도','tsens',.3,3,.1)]:[];
   const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name}),mapSet={type:'choice',lab:'지도 사용',k:'map',opts:['끔','켬']};
   MI=kind==='title'?[fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},...(S.map?[{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{if(S.map)showMap=!showMap;closeMenu()}}]:[]),again,fresh,diff('난이도 (새 런부터)'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
-    :kind==='clear'?[{type:'btn',lab:'계속 내려가기 (끝없는 아래)',act:()=>{run.endless=true;run.floor++;loadFloor();closeMenu()}},again,fresh,diff('난이도 (새 런부터)')]
+    :kind==='clear'?[{type:'btn',lab:'계속 올라가기 (끝없는 위)',act:()=>{run.endless=true;run.floor++;loadFloor();closeMenu()}},again,fresh,diff('난이도 (새 런부터)')]
     :arena?[again,fresh,diff('난이도')]:[again,fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('다른 시드로'),diff('난이도')];
   itemsEl.innerHTML='';
   MI.forEach((it,i)=>{const r=document.createElement('div');r.className='item';const lab=document.createElement('span');lab.className='lab';lab.textContent=it.lab;r.append(lab);
@@ -769,7 +812,7 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   touchEl.classList.toggle('show',state==='play'&&!menuOpen()&&lastDev==='touch');
   renderer.render(scene,camera);drawHUD();drawMap();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
-window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},S,FOE,startRun,startArena,hashStr};
+window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},get fog(){return scene.fog.far},S,FOE,startRun,startArena,hashStr};
 </script>
 </body>
 </html>
