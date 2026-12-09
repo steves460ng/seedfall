@@ -527,13 +527,13 @@ function moveEnt(o,dx,dy,r){const nx=o.x+dx;if(!blocked(nx,o.y,r,o.z))o.x=nx;els
   const ny=o.y+dy;if(!blocked(o.x,ny,r,o.z))o.y=ny;else{if(bumpDoor>=0)o.bx=bumpDoor;if(o.vy!==undefined)o.vy=0}}
 function openDoor(d,byPlayer){const D=level.doors[d];if(D.open>0||D.opening)return;
   if(D.locked){if(!byPlayer)return;const k=KEYC[D.color];if(!P.keys[D.color]){if(msgT<2)msg(k.ko+' 열쇠가 필요합니다');play('click');return}msg(k.ko+' 문을 열었다')}
-  D.opening=true;play('door')}
+  D.opening=true;if(run&&run.open){const o=run.open[run.floor]||=[];if(!o.includes(d))o.push(d)}play('door')}
 
 // 저장: 층에 들어설 때와 플레이 중 1초마다, 페이지를 떠날 때 저장한다. 위치·체력·지침·주운 아이템·처치한 적까지 남겨서
 // 새로고침으로 체력이나 아이템을 되돌릴 수 없다. 죽거나 탈출하면 지운다 (체크포인트 아님)
 const SAVE='seedfall.save';
 function saveRun(){if(!run||run.over||state==='dead'||!level)return;try{const marks={};for(const f in run.marks||{}){marks[f]={};for(const r in run.marks[f])marks[f][r]={x:run.marks[f][r].x,y:run.marks[f][r].y}}
-  localStorage.setItem(SAVE,JSON.stringify({v:1,run:{seed:run.seed,floor:run.floor,kills:run.kills,diff:run.diff,endless:run.endless,t:run.t,goal:run.goal,falls:run.falls,marks,got:run.got,dead:run.dead,sg:run.sg},
+  localStorage.setItem(SAVE,JSON.stringify({v:1,run:{seed:run.seed,floor:run.floor,kills:run.kills,diff:run.diff,endless:run.endless,t:run.t,goal:run.goal,falls:run.falls,marks,got:run.got,dead:run.dead,sg:run.sg,open:run.open},
     P:{hp:P.hp,ammo:P.ammo,has:P.has,cur:P.cur,tired:P.tired||0,x:P.x,y:P.y,yaw:P.yaw}}))}catch(e){}}
 function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE)||'null');return d&&d.v===1&&d.run&&d.P?d:null}catch(e){return null}}
 function clearSave(){if(run)run.over=true;try{localStorage.removeItem(SAVE)}catch(e){}}
@@ -555,11 +555,12 @@ function toggleMark(){const r=level.room[idx(P.x,P.y)],mk=run.marks[run.floor];
   if(mk[r]){const m=mk[r].mesh;group.remove(m);m.geometry.dispose();m.material.dispose();delete mk[r];msg('표시를 지웠다');play('click');return}
   mk[r]={x:P.x,y:P.y};addMark(mk[r]);play('mark');msg(`방에 표시를 남겼다 (${Object.keys(mk).length}곳)`)}
 function loadFloor(fell){
-  run.got||={};run.dead||={};run.sg||={};   // 층마다 주운 아이템·처치한 적·샷건 배치 여부를 기억한다 (다시 와도, 새로고침해도 그대로)
+  run.got||={};run.dead||={};run.sg||={};run.open||={};   // 층마다 주운 아이템·처치한 적·샷건 배치 여부·열린 문을 기억한다 (다시 와도, 새로고침해도 그대로)
   const sg=run.sg[run.floor]??=!P.has.shotgun,got=new Set(run.got[run.floor]||=[]),dead=new Set(run.dead[run.floor]||=[]);
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,sg);
   if(group){scene.remove(group);disposeGroup(group)}
   setLevel(M);group=buildMesh(M);scene.add(group);
+  for(const d of run.open[run.floor]||[]){const D=M.doors[d];if(D){D.opening=true;D.open=1;D.mesh.position.y=1.125+2.1}}   // 한 번 연 문은 열린 채로 남는다
   Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0,fallT:0,dark:false,darkT:0});
   if(fell){   // 꺼지는 바닥으로 떨어졌다: 아래층의 첫 구역(zone 0) 방 하나에 떨어진다 → 열쇠를 다시 모을 수 있다
     const c=M.nodes.filter(n=>n.zone===0&&n.role!=='exit'),n=c[hashStr(run.seed+':fall:'+run.floor+':'+run.falls)%c.length];

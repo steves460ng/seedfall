@@ -260,6 +260,20 @@ try {
   const again = await page.evaluate(i => { const sf = window.__sf; return { hp: sf.P.hp, x: sf.P.x, y: sf.P.y, got: sf.items.find(t => t.i === i).got }; }, before.i);
   check(again.got && again.hp <= saved.hp && again.hp >= saved.hp - 2 && Math.hypot(again.x - saved.x, again.y - saved.y) < .5,
     `새로고침해도 그대로 (${before.kind} 주움 ${again.got}, 체력 ${saved.hp} → ${again.hp}, 위치 차 ${Math.hypot(again.x - saved.x, again.y - saved.y).toFixed(2)})`);
+  // 연 문은 이어하기 후에도 열려 있다 (닫혀 있으면 맵이 바뀐 것처럼 보인다)
+  const door = await page.evaluate(() => { const sf = window.__sf, L = sf.level, P = sf.P; P.keys = [true, true, true]; P.hp = 100;
+    const i = L.doors.findIndex(d => d.locked), d = L.doors[i];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = d.x + dx * 1.1, y = d.y + dy * 1.1, c = Math.floor(y) * L.w + Math.floor(x);
+      if (!L.solid[c] && L.door[c] < 0) { P.x = x; P.y = y; P.yaw = Math.atan2(dx, dy); break; } }
+    return i; });
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(i => window.__sf.level.doors[i].open >= 1, door, { timeout: 5000 }).catch(() => {});
+  await page.waitForTimeout(1300);
+  await page.reload();
+  await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  const dOpen = await page.evaluate(i => window.__sf.level.doors[i].open, door);
+  check(dOpen >= 1, `연 잠긴 문은 이어하기 후에도 열려 있다 (open ${dOpen})`);
   await page.evaluate(() => { const sf = window.__sf; sf.P.hp = 1; sf.P.tired = .99; });
   await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
   await page.reload();
