@@ -97,16 +97,20 @@ function hashStr(s){let h=2166136261>>>0;for(const ch of String(s)){h^=ch.charCo
 const randomSeed=()=>Array.from({length:6},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.random()*32|0]).join('');
 
 /* ================= 맵 생성기: 그래프 먼저, 공간은 나중 ================= */
-const SL=11,SN=5,MW=SL*SN,MH=SL*SN;
+const SL=11;
+// 층이 깊을수록 슬롯 그리드가 커지고 방이 늘어난다. MW/MH는 지금 불러온 레벨의 크기 (setLevel에서 갱신)
+const gridFor=f=>Math.min(9,5+Math.floor((f-1)/2));
+let MW=SL*5,MH=SL*5;
 const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
 function generate(seedNum,floorNo,needShotgun){
+  const SN=gridFor(floorNo),MW=SL*SN,MH=SL*SN;
   const R=mulberry32(seedNum),ri=(a,b)=>a+Math.floor(R()*(b-a+1)),pick=a=>a[Math.floor(R()*a.length)];
-  const N=MW*MH,M={solid:new Uint8Array(N).fill(1),fh:new Float32Array(N),ch:new Float32Array(N),lt:new Float32Array(N),th:new Uint8Array(N),fl:new Uint8Array(N),slime:new Uint8Array(N),room:new Int16Array(N).fill(-1),door:new Int16Array(N).fill(-1),nodes:[],edges:[],doors:[],enemies:[],items:[]};
+  const N=MW*MH,M={solid:new Uint8Array(N).fill(1),fh:new Float32Array(N),ch:new Float32Array(N),lt:new Float32Array(N),th:new Uint8Array(N),fl:new Uint8Array(N),slime:new Uint8Array(N),room:new Int16Array(N).fill(-1),door:new Int16Array(N).fill(-1),nodes:[],edges:[],doors:[],enemies:[],items:[],w:MW,h:MH};
   const id=(x,y)=>y*MW+x;
   // 1) 메인 경로 (슬롯 그리드 위 랜덤 워크)
-  const L=Math.min(9,ri(5,6)+Math.min(floorNo-1,3));
+  let L=Math.min(24,Math.floor(SN*SN*.4),ri(5,6)+floorNo-1);   // 메인 경로 길이: 층마다 +1
   let main=null;
-  for(let t=0;t<500&&!main;t++){
+  for(let t=0;t<600&&!main;t++){if(t%150===149)L--;   // 너무 길면 조금씩 줄여서 다시
     const p=[[ri(0,SN-1),ri(0,SN-1)]],used=new Set([p[0]+'']);
     while(p.length<L){const [x,y]=p[p.length-1];const o=DIRS.map(d=>[x+d[0],y+d[1]]).filter(([a,b])=>a>=0&&b>=0&&a<SN&&b<SN&&!used.has(a+','+b));if(!o.length)break;const n=pick(o);p.push(n);used.add(n+'')}
     if(p.length===L)main=p;
@@ -121,15 +125,16 @@ function generate(seedNum,floorNo,needShotgun){
   let keyNode=null;
   const cand=nodes.filter(n=>n.role==='main'||n.role==='start').sort(()=>R()-.5);
   for(const n of cand){const f=freeNb(n);if(!f.length)continue;let a=addNode(...pick(f),'key');addEdge(n,a,'branch');
-    if(R()<.5){const f2=freeNb(a);if(f2.length){a.role='side';const b=addNode(...pick(f2),'key');addEdge(a,b,'branch');a=b}}
+    for(let d=ri(0,1)+Math.min(3,Math.floor((floorNo-1)/3));d>0;d--){const f2=freeNb(a);if(!f2.length)break;a.role='side';const b=addNode(...pick(f2),'key');addEdge(a,b,'branch');a=b}   // 깊은 층일수록 열쇠가 먼 가지 끝에
     keyNode=a;break}
   if(!keyNode){keyNode=nodes[Math.floor(L/2)];keyNode.keyHere=true}
   // 3) 보너스 방
-  for(let s=ri(1,2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);addEdge(n,addNode(...pick(freeNb(n)),'side'),'branch')}
+  for(let s=ri(1,2)+Math.floor((floorNo-1)/2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);addEdge(n,addNode(...pick(freeNb(n)),'side'),'branch')}
   // 4) 루프: 그래프상 멀지만 붙어 있는 방을 잇는다 (출구 제외)
   const gdist=(a,b)=>{const d=new Map([[a,0]]),q=[a];while(q.length){const u=q.shift();for(const e of edges){const v=e.a===u?e.b:e.b===u?e.a:-1;if(v>=0&&!d.has(v)){d.set(v,d.get(u)+1);q.push(v)}}}return d.get(b)??99};
   let loops=0;
-  for(const a of nodes.slice().sort(()=>R()-.5)){if(loops>=2||a.role==='exit')continue;
+  const maxLoops=Math.min(6,2+Math.floor((floorNo-1)/3));
+  for(const a of nodes.slice().sort(()=>R()-.5)){if(loops>=maxLoops||a.role==='exit')continue;
     for(const [dx,dy] of DIRS){const b=slot.get((a.sx+dx)+','+(a.sy+dy));if(!b||b.role==='exit')continue;
       if(gdist(a.i,b.i)>=3&&R()<.8){addEdge(a,b,'loop');loops++;break}}}
   M.loops=loops;
@@ -185,7 +190,7 @@ function generate(seedNum,floorNo,needShotgun){
     if(n.role==='start')continue;
     const loot=n.role==='side'?ri(2,3):ri(0,1);
     for(let k=0;k<loot;k++){const p=freeCell(n);if(p)M.items.push({kind:pick(['health','health','clip','shells','shells','medkit']),x:p[0],y:p[1]})}
-    let cnt=Math.max(0,Math.min(4,Math.round(n.w*n.h/32+.4*(floorNo-1)-.45-R()*.9)));   // 층마다 고르게 늘어난다 (방당 +0.4마리/층)
+    let cnt=Math.max(0,Math.min(4,Math.round(n.w*n.h/32+Math.min(1,.15*(floorNo-1))-.45-R()*.9)));   // 방 수가 층마다 늘어나므로 방당 밀도는 천천히 (최대 +1)
     if(n.role==='exit')cnt+=1;
     for(let k=0;k<cnt;k++){const p=freeCell(n,1.2);if(!p)continue;
       if(Math.hypot(p[0]-M.start.x,p[1]-M.start.y)<7)continue;
@@ -260,6 +265,7 @@ function sprite(tex,w,h){const m=new THREE.SpriteMaterial({map:tex,alphaTest:.5,
 
 /* ---- 레벨 메시 ---- */
 let level=null,group=null;
+function setLevel(M){level=M;MW=M.w;MH=M.h}
 function buildMesh(M){
   const B={},bk=n=>B[n]||(B[n]={p:[],u:[],c:[]});
   const quad=(n,v,uv,l)=>{const b=bk(n);for(const k of [0,1,2,0,2,3]){b.p.push(...v[k]);b.u.push(...uv[k]);b.c.push(l,l,l)}};
@@ -428,7 +434,7 @@ function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').s
 function loadFloor(){
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,!P.has.shotgun);
   if(group){scene.remove(group);disposeGroup(group)}
-  level=M;group=buildMesh(M);scene.add(group);
+  setLevel(M);group=buildMesh(M);scene.add(group);
   Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,key:false,cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
   const keep=dv('keep');   // 난이도로 적을 뺄 때도 시드 해시로 골라 같은 시드면 같은 적이 남는다
   ents=M.enemies.filter((e,i)=>keep>=1||(hashStr(run.seed+':'+run.floor+':'+i)%1000)/1000<keep).map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
@@ -642,7 +648,7 @@ function padMenu(dt){if(!pad||!menuOpen())return;
   if(bp(0)){lastDev='pad';activate()}if((bp(1)||bp(9))&&menuKind==='pause')closeMenu()}
 
 /* ================= 메인 루프 ================= */
-level=generate(hashStr('TITLE'),2,false);group=buildMesh(level);scene.add(group);openMenu('title');
+setLevel(generate(hashStr('TITLE'),2,false));group=buildMesh(level);scene.add(group);openMenu('title');
 let last=performance.now();
 function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   if(menuOpen())padMenu(dt);
