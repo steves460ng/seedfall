@@ -31,26 +31,36 @@ try {
   await page.goto('file://' + resolve(root, 'index.html'));
   await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
   check(true, '페이지 로드, 타이틀 화면');
+  check(await page.locator('#items .item', { hasText: '웨이브' }).count() === 0, '웨이브 모드는 메뉴에서 숨김');
   await page.screenshot({ path: resolve(out, 'title.png') });
 
   const gen = await page.evaluate((SEEDS) => {
     const { generate, hashStr } = window.__sf; let MW = 55; const bad = [];
-    const reach = (M, allowLocked) => {
+    // held: 가진 열쇠 색 집합 (true면 모든 잠긴 문 통과)
+    const reach = (M, held) => {
       MW = M.w; const seen = new Uint8Array(M.w * M.h), q = [], s = Math.floor(M.start.y) * MW + Math.floor(M.start.x); seen[s] = 1; q.push(s);
       while (q.length) { const u = q.pop(), ux = u % MW, uy = (u / MW) | 0;
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = (uy + dy) * MW + ux + dx;
           if (seen[v] || M.solid[v]) continue; const d = M.door[v];
-          if (d >= 0 && M.doors[d].locked && !allowLocked) continue; if (M.fh[v] - M.fh[u] > .6) continue; seen[v] = 1; q.push(v); } }
+          if (d >= 0 && M.doors[d].locked && held !== true && !held.has(M.doors[d].color)) continue; if (M.fh[v] - M.fh[u] > .6) continue; seen[v] = 1; q.push(v); } }
       return seen; };
     const at = o => Math.floor(o.y) * MW + Math.floor(o.x);
-    let enemies = 0;
+    let enemies = 0; const lockN = {};
     for (let k = 0; k < SEEDS; k++) {
       const fl = 1 + k % 16, M = generate(hashStr('CI' + k + ':' + fl), fl, k % 2 === 0), tag = `seed CI${k} floor ${fl}`;
-      const r1 = reach(M, false), r2 = reach(M, true), key = M.items.find(i => i.kind === 'key');
-      if (!key) bad.push(tag + ': 열쇠 없음');
-      else if (!r1[at(key)]) bad.push(tag + ': 열쇠에 못 감');
-      if (r1[at(M.exit)]) bad.push(tag + ': 잠긴 문 우회 가능');
-      if (!r2[at(M.exit)]) bad.push(tag + ': 출구에 못 감');
+      const r2 = reach(M, true), keys = M.items.filter(i => i.kind === 'key');
+      const want = { 1: 1, 2: 2, 3: 3 }[fl >= 6 ? 3 : fl >= 3 ? 2 : 1];
+      lockN[fl] = keys.length;
+      const colors = new Set(keys.map(k => k.color)), doorColors = new Set(M.doors.filter(d => d.locked).map(d => d.color));
+      if (keys.length !== want || colors.size !== want) bad.push(tag + `: 열쇠 ${keys.length}개 (기대 ${want})`);
+      if ([...doorColors].sort().join() !== [...colors].sort().join()) bad.push(tag + ': 잠긴 문 색과 열쇠 색 불일치');
+      // 열쇠 없이 출발해 닿는 열쇠를 줍고 다시 탐색 → 모든 열쇠를 모을 수 있어야 한다
+      const held = new Set(); let r1;
+      for (;;) { r1 = reach(M, held); const n = held.size; for (const k of keys) if (r1[at(k)]) held.add(k.color); if (held.size === n) break; }
+      if (held.size !== colors.size) bad.push(tag + ': 열쇠를 다 모을 수 없음');
+      if (!r1[at(M.exit)]) bad.push(tag + ': 출구에 못 감');
+      // 어느 열쇠 하나라도 없으면 출구에 닿을 수 없다 (루프로 잠긴 문 우회 금지)
+      for (const c of colors) if (reach(M, new Set([...colors].filter(x => x !== c)))[at(M.exit)]) bad.push(tag + ': 잠긴 문 우회 가능 (색 ' + c + ')');
       for (const it of M.items) if (!r2[at(it)]) bad.push(tag + ': 아이템 ' + it.kind + ' 못 감');
       for (const e of M.enemies) if (M.solid[at(e)]) bad.push(tag + ': 벽 속 적');
       if (k % 2 === 0 && !M.items.some(i => i.kind === 'shotgun')) bad.push(tag + ': 샷건 누락');
@@ -64,11 +74,12 @@ try {
     const diff = sig(generate(hashStr('DET:1'), 1, true)) !== sig(generate(hashStr('DET:2'), 1, true));
     const rooms = f => { let n = 0; for (let k = 0; k < 40; k++) n += generate(hashStr('ROOMS' + k), f, false).nodes.length; return n / 40; };
     const roomsBy = [1, 5, 10, 15].map(rooms);
-    return { bad, same, diff, avgEnemies: enemies / SEEDS, roomsBy };
+    return { bad, same, diff, avgEnemies: enemies / SEEDS, roomsBy, lockN };
   }, SEEDS);
   check(gen.bad.length === 0, `생성기 불변식 ${SEEDS}개 시드 (실패 ${gen.bad.length})`);
   gen.bad.slice(0, 10).forEach(b => console.log('   - ' + b));
   check(gen.same, '같은 시드 → 같은 맵 (결정성)');
+  check(gen.lockN[1] === 1 && gen.lockN[3] === 2 && gen.lockN[6] === 3, `층별 열쇠 수 (1층 ${gen.lockN[1]} · 3층 ${gen.lockN[3]} · 6층 ${gen.lockN[6]})`);
   check(gen.diff, '다른 시드 → 다른 맵');
   check(gen.roomsBy.every((v, i) => i === 0 || v > gen.roomsBy[i - 1]), `층이 깊을수록 방이 많다 (1·5·10·15층: ${gen.roomsBy.map(v => v.toFixed(1)).join(' · ')})`);
   check(gen.avgEnemies > 5 && gen.avgEnemies < 45, `층당 평균 적 수 ${gen.avgEnemies.toFixed(1)} (5~45)`);

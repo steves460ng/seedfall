@@ -102,6 +102,10 @@ const SL=11;
 const gridFor=f=>Math.min(9,5+Math.floor((f-1)/2));
 let MW=SL*5,MH=SL*5;
 const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
+// 층별 잠긴 문(열쇠) 수: 1~2층 1개, 3~5층 2개, 6층부터 3개
+const locksFor=f=>f>=6?3:f>=3?2:1;
+// 열쇠 색: 인덱스 0 파랑, 1 노랑, 2 빨강. K개면 뒤에서 K개를 쓴다 (출구 앞 문은 늘 빨강)
+const KEYC=[{ko:'파란',en:'BLUE',hex:'#3a8bff',dk:'#1a3f9a'},{ko:'노란',en:'YELLOW',hex:'#ffd21a',dk:'#9a7a08'},{ko:'빨간',en:'RED',hex:'#ff2a2a',dk:'#b01b12'}];
 function generate(seedNum,floorNo,needShotgun){
   const SN=gridFor(floorNo),MW=SL*SN,MH=SL*SN;
   const R=mulberry32(seedNum),ri=(a,b)=>a+Math.floor(R()*(b-a+1)),pick=a=>a[Math.floor(R()*a.length)];
@@ -120,24 +124,32 @@ function generate(seedNum,floorNo,needShotgun){
   const slot=new Map(),nodes=M.nodes,edges=M.edges;
   const addNode=(sx,sy,role)=>{const n={sx,sy,role,i:nodes.length};nodes.push(n);slot.set(sx+','+sy,n);return n};
   const addEdge=(a,b,kind)=>edges.push({a:a.i,b:b.i,kind});
-  main.forEach((s,k)=>addNode(s[0],s[1],k===0?'start':k===L-1?'exit':'main'));
-  for(let k=1;k<L;k++)addEdge(nodes[k-1],nodes[k],k===L-1?'locked':'main');
+  // 잠금 K개: 메인 경로를 K개의 잠긴 문으로 끊는다. 마지막(출구 앞) 문은 늘 빨강. 노드의 zone = 지나온 잠긴 문 수
+  const K=locksFor(floorNo),gate=[];
+  for(let j=0;j<K;j++)gate.push(j===K-1?L-1:Math.min(L-1-(K-1-j),Math.max(j?gate[j-1]+1:2,Math.round((L-1)*(j+1)/K))));
+  const zoneOf=k=>gate.filter(g=>g<=k).length;
+  main.forEach((s,k)=>{addNode(s[0],s[1],k===0?'start':k===L-1?'exit':'main').zone=zoneOf(k)});
+  for(let k=1;k<L;k++){const j=gate.indexOf(k);if(j>=0)edges.push({a:k-1,b:k,kind:'locked',lock:3-K+j});else addEdge(nodes[k-1],nodes[k],'main')}
   const freeNb=n=>DIRS.map(d=>[n.sx+d[0],n.sy+d[1]]).filter(([a,b])=>a>=0&&b>=0&&a<SN&&b<SN&&!slot.has(a+','+b));
-  // 2) 열쇠 가지: 잠긴 문 앞쪽 방에서 옆으로 뻗는다
-  let keyNode=null;
-  const cand=shuffle(nodes.filter(n=>n.role==='main'||n.role==='start'));
-  for(const n of cand){const f=freeNb(n);if(!f.length)continue;let a=addNode(...pick(f),'key');addEdge(n,a,'branch');
-    for(let d=ri(0,1)+Math.min(3,Math.floor((floorNo-1)/3));d>0;d--){const f2=freeNb(a);if(!f2.length)break;a.role='side';const b=addNode(...pick(f2),'key');addEdge(a,b,'branch');a=b}   // 깊은 층일수록 열쇠가 먼 가지 끝에
-    keyNode=a;break}
-  if(!keyNode){keyNode=nodes[Math.floor(L/2)];keyNode.keyHere=true}
+  // 2) 열쇠 가지: j번째 문의 열쇠는 그 문 앞쪽(zone<=j) 방에서 옆으로 뻗는다. 여러 개면 60%는 바로 앞 구역, 나머지는 더 앞 구역 (되돌아가게)
+  const keyNodes=[];
+  for(let j=0;j<K;j++){let keyNode=null;
+    let cand=nodes.filter(n=>(n.role==='main'||n.role==='start')&&n.zone<=j);
+    if(K>1&&R()<.6){const own=cand.filter(n=>n.zone===j);if(own.length)cand=own}
+    cand=shuffle(cand);
+    for(const n of cand){const f=freeNb(n);if(!f.length)continue;let a=addNode(...pick(f),'key');a.zone=n.zone;addEdge(n,a,'branch');
+      for(let d=ri(0,1)+Math.min(3,Math.floor((floorNo-1)/3));d>0;d--){const f2=freeNb(a);if(!f2.length)break;a.role='side';const b=addNode(...pick(f2),'key');b.zone=n.zone;addEdge(a,b,'branch');a=b}   // 깊은 층일수록 열쇠가 먼 가지 끝에
+      keyNode=a;break}
+    if(!keyNode)keyNode=cand[0];
+    keyNode.keyColor=3-K+j;keyNodes.push(keyNode)}
   // 3) 보너스 방
-  for(let s=ri(1,2)+Math.floor((floorNo-1)/2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);addEdge(n,addNode(...pick(freeNb(n)),'side'),'branch')}
+  for(let s=ri(1,2)+Math.floor((floorNo-1)/2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);const b=addNode(...pick(freeNb(n)),'side');b.zone=n.zone;addEdge(n,b,'branch')}
   // 4) 루프: 그래프상 멀지만 붙어 있는 방을 잇는다 (출구 제외)
   const gdist=(a,b)=>{const d=new Map([[a,0]]),q=[a];while(q.length){const u=q.shift();for(const e of edges){const v=e.a===u?e.b:e.b===u?e.a:-1;if(v>=0&&!d.has(v)){d.set(v,d.get(u)+1);q.push(v)}}}return d.get(b)??99};
   let loops=0;
   const maxLoops=Math.min(6,2+Math.floor((floorNo-1)/3));
   for(const a of shuffle(nodes.slice())){if(loops>=maxLoops||a.role==='exit')continue;
-    for(const [dx,dy] of DIRS){const b=slot.get((a.sx+dx)+','+(a.sy+dy));if(!b||b.role==='exit')continue;
+    for(const [dx,dy] of DIRS){const b=slot.get((a.sx+dx)+','+(a.sy+dy));if(!b||b.role==='exit'||b.zone!==a.zone)continue;   // 루프가 잠긴 문을 건너뛰면 안 된다
       if(gdist(a.i,b.i)>=3&&R()<.8){addEdge(a,b,'loop');loops++;break}}}
   M.loops=loops;
   // 5) 방 프리팹 배치
@@ -176,7 +188,7 @@ function generate(seedNum,floorNo,needShotgun){
       const cells=[0,1].map(k=>hz?id(doorU,bv+k):id(bv+k,doorU));
       const di=M.doors.length;cells.forEach(c=>M.door[c]=di);
       const x=hz?doorU+.5:bv+1,y=hz?bv+1:doorU+.5;
-      M.doors.push({cells,locked:e.kind==='locked',hz,x,y,open:0,opening:false});
+      M.doors.push({cells,locked:e.kind==='locked',color:e.lock??-1,hz,x,y,open:0,opening:false});
     }
   }
   // 7) 내용물 배치
@@ -186,7 +198,8 @@ function generate(seedNum,floorNo,needShotgun){
   const S0=nodes[0];M.start={x:S0.cx+1,y:S0.cy+1};
   const n1=nodes[1];M.start.yaw=Math.atan2(-(n1.cx-S0.cx),-(n1.cy-S0.cy));
   const X=nodes[L-1];M.exit={x:X.cx+1,y:X.cy+1};
-  M.items.push({kind:'key',x:keyNode.cx+1,y:keyNode.cy+1});
+  M.locks=keyNodes.map(n=>n.keyColor);
+  keyNodes.forEach((n,j)=>{const c=[n.cx+1,n.cy+1],p=keyNodes.indexOf(n)<j?freeCell(n)||[c[0]+.5,c[1]]:c;M.items.push({kind:'key',color:n.keyColor,x:p[0],y:p[1]})});
   if(needShotgun){const c=nodes.filter(n=>n.role==='side'||n.role==='key'||(n.role==='main'&&n.i>1));const p=freeCell(pick(c));if(p)M.items.push({kind:'shotgun',x:p[0],y:p[1]})}
   for(const n of nodes){
     if(n.role==='start')continue;
@@ -231,10 +244,10 @@ const T={
   slime:mkTex('slime',(g,R)=>{speck(g,R,64,64,'#2e7a1d',.4);g.fillStyle='#5cc43a';for(let i=0;i<14;i++)ell(g,R()*64,R()*64,2+R()*5,1+R()*3)}),
   step:mkTex('step',(g,R)=>{speck(g,R,64,64,'#6b5b40',.35);g.fillStyle='#3a3022';for(let y=0;y<64;y+=8)g.fillRect(0,y,64,2)}),
   door:mkTex('door',(g,R)=>{speck(g,R,64,64,'#6b6e74',.3);g.fillStyle='#34363b';g.fillRect(31,0,2,64);for(let y=6;y<64;y+=14){g.fillRect(4,y,24,3);g.fillRect(36,y,24,3)}}),
-  ldoor:mkTex('ldoor',(g,R)=>{speck(g,R,64,64,'#5d5f66',.3);g.fillStyle='#b01b12';g.fillRect(0,22,64,20);g.fillStyle='#ffd0a0';g.fillRect(24,28,10,8);g.fillRect(34,31,10,2);g.fillRect(40,31,2,5)}),
   exit:mkTex('exit',(g)=>{g.fillStyle='#0a3a12';g.fillRect(0,0,64,64);g.strokeStyle='#4dff6a';g.lineWidth=3;g.strokeRect(4,4,56,56);g.fillStyle='#4dff6a';g.font='bold 14px monospace';g.textAlign='center';g.fillText('EXIT',32,37)}),
 };
 T.slime.anisotropy=1;
+const LDOOR=KEYC.map((k,i)=>mkTex('ldoor'+i,(g,R)=>{speck(g,R,64,64,'#5d5f66',.3);g.fillStyle=k.dk;g.fillRect(0,22,64,20);g.fillStyle=k.hex;g.fillRect(0,22,64,2);g.fillRect(0,40,64,2);g.fillStyle='#ffe8c0';g.fillRect(24,28,10,8);g.fillRect(34,31,10,2);g.fillRect(40,31,2,5)}));
 const MAT={};for(const k of ['w0','w1','w2','w3','tile','dirt','ceil','slime','step'])MAT[k]=new THREE.MeshBasicMaterial({map:T[k],vertexColors:true,side:THREE.DoubleSide});
 
 /* ---- 스프라이트 (오리지널 몬스터 2종) ---- */
@@ -261,7 +274,7 @@ const SPR={cinder:[0,1,2,3].map(cinder),maw:[0,1,2,3].map(maw),bonus:[WISP,WISP,
   clip:mkTex('cl',(g)=>{g.fillStyle='#8a7a3a';g.fillRect(4,9,8,7);g.fillStyle='#e0c050';for(let x=5;x<12;x+=2)g.fillRect(x,6,1,4)},16),
   shells:mkTex('sh',(g)=>{for(let k=0;k<4;k++){g.fillStyle='#c42a1a';g.fillRect(2+k*3,7,2,7);g.fillStyle='#e0b040';g.fillRect(2+k*3,13,2,2)}},16),
   shotgun:mkTex('sg',(g)=>{g.fillStyle='#26262b';g.fillRect(2,6,22,3);g.fillStyle='#6b3f1f';g.fillRect(14,8,8,3);g.fillRect(22,7,8,5)},32,16),
-  key:mkTex('key',(g)=>{g.fillStyle='#ff2a2a';g.fillRect(3,6,5,5);g.fillStyle='#000';g.fillRect(5,8,1,1);g.fillStyle='#ff2a2a';g.fillRect(8,8,6,1);g.fillRect(11,9,1,3);g.fillRect(13,9,1,2)},16),
+  key:KEYC.map((k,i)=>mkTex('key'+i,(g)=>{g.fillStyle=k.hex;g.fillRect(3,6,5,5);g.fillStyle='#000';g.fillRect(5,8,1,1);g.fillStyle=k.hex;g.fillRect(8,8,6,1);g.fillRect(11,9,1,3);g.fillRect(13,9,1,2)},16)),
   puff:mkTex('pf',(g)=>{const gr=g.createRadialGradient(8,8,0,8,8,8);gr.addColorStop(0,'#fff');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,16,16)},16),
 };
 function sprite(tex,w,h){const m=new THREE.SpriteMaterial({map:tex,alphaTest:.5,transparent:false});const s=new THREE.Sprite(m);s.center.set(.5,0);s.scale.set(w,h,1);return s}
@@ -285,7 +298,7 @@ function buildMesh(M){
   const grp=new THREE.Group();
   for(const n in B){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(B[n].p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(B[n].u,2));g.setAttribute('color',new THREE.Float32BufferAttribute(B[n].c,3));grp.add(new THREE.Mesh(g,MAT[n]))}
   for(const d of M.doors){const H=2.25,geo=d.hz?new THREE.BoxGeometry(.3,H,2):new THREE.BoxGeometry(2,H,.3);
-    d.mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:d.locked?T.ldoor:T.door,color:0x9a9a9a}));d.mesh.position.set(d.x,H/2,d.y);grp.add(d.mesh)}
+    d.mesh=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:d.locked?LDOOR[d.color]:T.door,color:0x9a9a9a}));d.mesh.position.set(d.x,H/2,d.y);grp.add(d.mesh)}
   const pad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.MeshBasicMaterial({map:T.exit,transparent:true}));pad.rotation.x=-Math.PI/2;
   const ei=Math.floor(M.exit.y)*MW+Math.floor(M.exit.x);pad.position.set(M.exit.x,M.fh[ei]+.02,M.exit.y);grp.add(pad);M.pad=pad;
   return grp;
@@ -428,7 +441,7 @@ function floorAt(x,y,r){let f=-9;for(let cy=Math.floor(y-r);cy<=Math.floor(y+r);
 function moveEnt(o,dx,dy,r){const nx=o.x+dx;if(!blocked(nx,o.y,r,o.z))o.x=nx;else{o.bx=bumpDoor;if(o.vx!==undefined)o.vx=0}
   const ny=o.y+dy;if(!blocked(o.x,ny,r,o.z))o.y=ny;else{if(bumpDoor>=0)o.bx=bumpDoor;if(o.vy!==undefined)o.vy=0}}
 function openDoor(d,byPlayer){const D=level.doors[d];if(D.open>0||D.opening)return;
-  if(D.locked){if(!byPlayer)return;if(!P.key){if(msgT<2)msg('빨간 열쇠가 필요합니다');play('click');return}msg('빨간 문을 열었다')}
+  if(D.locked){if(!byPlayer)return;const k=KEYC[D.color];if(!P.keys[D.color]){if(msgT<2)msg(k.ko+' 열쇠가 필요합니다');play('click');return}msg(k.ko+' 문을 열었다')}
   D.opening=true;play('door')}
 
 function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'floors'};wave=null;
@@ -439,18 +452,20 @@ function loadFloor(){
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,!P.has.shotgun);
   if(group){scene.remove(group);disposeGroup(group)}
   setLevel(M);group=buildMesh(M);scene.add(group);
-  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,key:false,cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
+  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
   const keep=dv('keep');   // 난이도로 적을 뺄 때도 시드 해시로 골라 같은 시드면 같은 적이 남는다
   ents=M.enemies.filter((e,i)=>keep>=1||(hashStr(run.seed+':'+run.floor+':'+i)%1000)/1000<keep).map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
     return {...e,z:floorAt(e.x,e.y,.3),hp:Math.round(FOE[e.type].hp*dv('hp')*dhp()),r:.32,st:'idle',t:0,cool:1+Math.random(),awake:false,anim:0,see:false,seeT:Math.random()*.3,s,bx:-1,hurtT:0}});
-  items=M.items.map(it=>{const dims={key:[.45,.45],shotgun:[1,.5],medkit:[.6,.6]}[it.kind]||[.45,.45];const s=sprite(SPR[it.kind],...dims);group.add(s);
+  items=M.items.map(it=>{const dims={key:[.45,.45],shotgun:[1,.5],medkit:[.6,.6]}[it.kind]||[.45,.45];const s=sprite(it.kind==='key'?SPR.key[it.color]:SPR[it.kind],...dims);group.add(s);
     s.position.set(it.x,level.fh[idx(it.x,it.y)]+.05,it.y);return {...it,s}});
   shots=[];puffs=[];flow=null;flowT=0;transT=1.6;
-  msg(`${run.floor}층 · 빨간 열쇠를 찾아 출구로`);
+  msg(`${run.floor}층 · `+(M.locks.length>1?`열쇠 ${M.locks.length}개(${M.locks.map(c=>KEYC[c].ko.slice(0,1)).join('·')})를 모아 출구로`:'빨간 열쇠를 찾아 출구로'));
 }
 
 /* ---- 웨이브 모드: 방 하나, 대형을 이뤄 좌우로 행진하며 다가오는 적, 점수와 목숨 ----
    대형은 끝에 닿으면 한 칸 다가오고, 남은 적이 적을수록 빨라진다. 맨 앞줄 cinder만 쏘고, 뒷줄 maw는 가끔 대형을 이탈해 돌진한다 */
+// 웨이브 모드는 당분간 메뉴에서 숨긴다 (코드와 테스트는 유지, __sf.startArena()로 직접 실행 가능). 다시 보이려면 true
+const WAVE_ON=false;
 const ARENA={w:45,h:29,x0:3,x1:41,y0:3,y1:25,line:16,lives:3,extraEvery:3000,gap:2.4,step:1.2,
   pts:{cinder:10,maw:30},bonusPts:[100,150,200,300],bonusEvery:[14,10]};
 let wave=null;
@@ -462,7 +477,7 @@ function makeArena(){const A=ARENA,W=A.w,H=A.h,N=W*H,M={arena:true,solid:new Uin
 function startArena(){run={seed:'WAVE',floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'arena',score:0,lives:ARENA.lives,nextLife:ARENA.extraEvery,wave:0};
   P={hp:100,ammo:{b:999,s:Math.round(16*dv('ammo'))},has:{pistol:true,shotgun:true},cur:'pistol',inv:0};
   const M=makeArena();if(group){scene.remove(group);disposeGroup(group)}setLevel(M);group=buildMesh(M);scene.add(group);
-  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:0,viewZ:0,key:false,cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
+  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:0,viewZ:0,keys:[false,false,false],cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
   ents=[];items=[];shots=[];puffs=[];flow=null;flowT=0;wave=null;closeMenu();nextWave()}
 function mkEnt(type,x,y,extra){const k=1.3,s=sprite(SPR[type][0],(type==='maw'?1.25:type==='bonus'?.9:1.05)*k,(type==='maw'?1.05:type==='bonus'?.9:1.15)*k);group.add(s);   // 멀리서도 보이게 조금 크게
   return {type,x,y,z:0,hp:Math.max(1,Math.round(FOE[type].hp*dv('hp'))),r:type==='bonus'?.5:.32,st:'chase',t:0,cool:99,awake:true,anim:Math.random(),see:true,seeT:0,s,bx:-1,hurtT:0,...extra}}
@@ -564,7 +579,7 @@ function update(dt){
     else if(it.kind==='clip'){const a=Math.round(15*dv('ammo'));P.ammo.b=Math.min(200,P.ammo.b+a);t='총알 +'+a}
     else if(it.kind==='shells'){const a=Math.round(6*dv('ammo'));P.ammo.s=Math.min(50,P.ammo.s+a);t='산탄 +'+a}
     else if(it.kind==='shotgun'){P.has.shotgun=true;P.ammo.s+=8;P.cur='shotgun';t='샷건 획득!'}
-    else if(it.kind==='key'){P.key=true;t='빨간 열쇠 획득!';play('key')}
+    else if(it.kind==='key'){P.keys[it.color]=true;t=KEYC[it.color].ko+' 열쇠 획득!';play('key')}
     if(ok){it.got=true;it.s.visible=false;flashY=.35;msg(t);if(it.kind!=='key')play('pick');rumble(.1,.4,60)}}
   if(run.mode==='arena')updWave(dt);
   else if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===GOAL&&!run.endless){openMenu('clear');return}run.floor++;loadFloor();return}
@@ -637,7 +652,8 @@ function drawHUD(){
     col(W5*3,'SCORE',String(run.score),'#f3e3cf');col(W5*4,'WAVE',String(run.wave),'#7dff8a')}
   else{col(W5,'AMMO',String(P.cur==='pistol'?P.ammo.b:P.ammo.s),'#ffd24a');
   col(W5*2,'ARMS',P.has.shotgun?'1 2':'1 -','#f3e3cf');
-  col(W5*3,'KEY',P.key?'RED':'---',P.key?'#ff2a2a':'#5a4a3a');
+  col(W5*3,'KEYS','','#000');   // 이번 층 열쇠 칸: 가진 건 채우고, 없는 건 테두리만
+  (level.locks||[]).forEach((c,k)=>{const bw=fs*.8,bx=W5*3+k*bw*1.35,by=y2-fs;if(P.keys[c]){g.fillStyle=KEYC[c].hex;g.fillRect(bx,by,bw,fs)}else{g.strokeStyle=KEYC[c].hex;g.lineWidth=1;g.strokeRect(bx+.5,by+.5,bw-1,fs-1)}});
   col(W5*4,'FLOOR',String(run.floor),'#7dff8a')}
   if(pad){g.font=`${Math.round(fs*.55)}px "Press Start 2P",monospace`;g.fillStyle='#7dff8a';g.textAlign='right';g.fillText('PAD',W-4,H-bar-4)}
   if(msgT>0){g.textAlign='left';g.font=`${Math.round(fs*1.15)}px "Do Hyeon",sans-serif`;g.fillStyle=`rgba(0,0,0,.6)`;g.fillText(message,7,fs*1.6+1);g.fillStyle=`rgba(255,230,190,${Math.min(1,msgT)})`;g.fillText(message,6,fs*1.6)}
@@ -652,21 +668,21 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
   const bw=x1-x0+2,bh=y1-y0+2,top=46*DPR,cs=Math.max(2,Math.floor(Math.min((W-32*DPR)/bw,(H-top-60*DPR)/bh))),ox=((W-cs*bw)/2|0)-(x0-1)*cs,oy=top+((H-top-60*DPR-cs*bh)/2|0)-(y0-1)*cs;
   for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x;if(level.solid[i])continue;
     if(level.slime[i])g.fillStyle='#3c8a28';else{const v=Math.round(70+(level.fh[i]+.5)*55);g.fillStyle=level.room[i]<0?`rgb(${v*.7|0},${v*.62|0},${v*.55|0})`:`rgb(${v},${v*.8|0},${v*.62|0})`}
-    g.fillRect(ox+x*cs,oy+y*cs,cs,cs);const d=level.door[i];if(d>=0){const D=level.doors[d];g.fillStyle=D.open>=1?'rgba(216,178,58,.35)':D.locked?'#e02a2a':'#d8b23a';g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}}
+    g.fillRect(ox+x*cs,oy+y*cs,cs,cs);const d=level.door[i];if(d>=0){const D=level.doors[d];g.fillStyle=D.open>=1?'rgba(216,178,58,.35)':D.locked?KEYC[D.color].hex:'#d8b23a';g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}}
   const C=n=>[ox+(n.cx+1)*cs,oy+(n.cy+1)*cs];
   for(const e of level.edges){const [ax,ay]=C(level.nodes[e.a]),[bx,by]=C(level.nodes[e.b]);g.setLineDash(e.kind==='loop'?[6*DPR,5*DPR]:[]);
-    g.strokeStyle={main:'#ff7a1f',locked:'#ff2a2a',branch:'#c9b8a0',loop:'#7dd3ff'}[e.kind];g.lineWidth=(e.kind==='main'||e.kind==='locked'?3:2)*DPR;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()}
+    g.strokeStyle=e.kind==='locked'?KEYC[e.lock].hex:{main:'#ff7a1f',branch:'#c9b8a0',loop:'#7dd3ff'}[e.kind];g.lineWidth=(e.kind==='main'||e.kind==='locked'?3:2)*DPR;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()}
   g.setLineDash([]);
   g.textAlign='center';g.textBaseline='middle';g.font=`${Math.max(10,cs*1.1)|0}px "Press Start 2P",monospace`;
-  for(const n of level.nodes){const [x,y]=C(n);g.fillStyle={start:'#3a8bff',exit:'#3adf5a',key:'#ff2a2a',side:'#8a7a6a',main:'#ff7a1f'}[n.role];g.beginPath();g.arc(x,y,cs*1.3,0,7);g.fill();
+  for(const n of level.nodes){const [x,y]=C(n);g.fillStyle=n.keyColor!==undefined?KEYC[n.keyColor].hex:{start:'#3a8bff',exit:'#3adf5a',key:'#8a7a6a',side:'#8a7a6a',main:'#ff7a1f'}[n.role];g.beginPath();g.arc(x,y,cs*1.3,0,7);g.fill();
     g.fillStyle='#120805';g.fillText({start:'S',exit:'E',key:'K',side:'+',main:''}[n.role]||String(n.i),x,y+1)}
-  for(const it of items)if(!it.got){g.fillStyle=it.kind==='key'?'#ff2a2a':'#ffd24a';g.fillRect(ox+it.x*cs-cs*.3,oy+it.y*cs-cs*.3,cs*.6,cs*.6)}
+  for(const it of items)if(!it.got){g.fillStyle=it.kind==='key'?KEYC[it.color].hex:'#ffd24a';g.fillRect(ox+it.x*cs-cs*.3,oy+it.y*cs-cs*.3,cs*.6,cs*.6)}
   for(const e of ents){g.fillStyle=e.st==='dead'?'#5a2a1a':e.awake?'#ff3030':'#b04040';g.beginPath();g.arc(ox+e.x*cs,oy+e.y*cs,cs*.35,0,7);g.fill()}
   const px=ox+P.x*cs,py=oy+P.y*cs,fx=-Math.sin(P.yaw),fy=-Math.cos(P.yaw);g.fillStyle='#fff';g.beginPath();g.moveTo(px+fx*cs*1.2,py+fy*cs*1.2);g.lineTo(px-fx*cs*.6-fy*cs*.6,py-fy*cs*.6+fx*cs*.6);g.lineTo(px-fx*cs*.6+fy*cs*.6,py-fy*cs*.6-fx*cs*.6);g.fill();
   g.textAlign='left';g.textBaseline='alphabetic';g.fillStyle='#f3e3cf';g.font=`${18*DPR}px "Do Hyeon",sans-serif`;
   g.fillText(`생성 디버그 지도 · 시드 ${run.seed} · ${run.floor}층 · 방 ${level.nodes.length}개 · 루프 ${level.loops}개`,16*DPR,30*DPR);
   g.font=`${14*DPR}px "Do Hyeon",sans-serif`;g.fillStyle='#a68b72';
-  g.fillText('주황=메인 경로  빨강=잠긴 문  하늘=루프  베이지=가지   S 시작 · K 열쇠 · E 출구 · + 보너스   밝을수록 높은 바닥, 초록=슬라임',16*DPR,H-22*DPR);
+  g.fillText('주황=메인 경로  파랑·노랑·빨강=잠긴 문(같은 색 K가 열쇠)  하늘=루프  베이지=가지   S 시작 · K 열쇠 · E 출구 · + 보너스   밝을수록 높은 바닥, 초록=슬라임',16*DPR,H-22*DPR);
 }
 
 /* ================= 메뉴 (패드로도 조작) ================= */
@@ -687,10 +703,10 @@ function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind=
     :kind==='clear'?`${GOAL}층 돌파! · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}\n계속 내려가면 끝없는 아래가 이어지고, 층마다 적이 더 세진다.`:'';
   const tset=COARSE||navigator.maxTouchPoints>0?[{type:'choice',lab:'조이스틱 좌우',k:'tmode',opts:['옆걸음','회전']},rng('터치 회전 감도','tsens',.3,3,.1)]:[];
   const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name}),mapSet={type:'choice',lab:'지도 사용',k:'map',opts:['끔','켬']};
-  MI=kind==='title'?[fresh,waveBtn,seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
+  MI=kind==='title'?[fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},...(S.map?[{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{if(S.map)showMap=!showMap;closeMenu()}}]:[]),again,fresh,diff('난이도 (새 런부터)'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='clear'?[{type:'btn',lab:'계속 내려가기 (끝없는 아래)',act:()=>{run.endless=true;run.floor++;loadFloor();closeMenu()}},again,fresh,diff('난이도 (새 런부터)')]
-    :arena?[again,fresh,diff('난이도')]:[again,fresh,waveBtn,seedIn('다른 시드로'),diff('난이도')];
+    :arena?[again,fresh,diff('난이도')]:[again,fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('다른 시드로'),diff('난이도')];
   itemsEl.innerHTML='';
   MI.forEach((it,i)=>{const r=document.createElement('div');r.className='item';const lab=document.createElement('span');lab.className='lab';lab.textContent=it.lab;r.append(lab);
     if(it.type==='range'||it.type==='choice'){const v=document.createElement('span');v.className='val';const mk=(t,d)=>{const b=document.createElement('button');b.className='arr';b.textContent=t;b.tabIndex=-1;b.onclick=ev=>{ev.stopPropagation();focus=i;adjust(d)};return b};
