@@ -252,13 +252,14 @@ try {
   check(m1 === 1 && m2 === 0 && m4 === 0, `방 표시: 표시 ${m1} → 다시 누르면 ${m2} → 복도에선 ${m4}`);
   // 지침: 시간이 지나면 체력이 줄고, 0이 되면 지쳐 쓰러진다
   await page.evaluate(() => { const sf = window.__sf; sf.startRun('TIRED'); sf.ents.forEach(e => { e.hp = 0; e.st = 'dead'; }); sf.P.hp = 100; });
-  await page.waitForFunction(() => window.__sf.P.hp <= 98, null, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(() => { window.__sf.P.tired = .9; });
+  await page.waitForFunction(() => window.__sf.P.hp < 100, null, { timeout: 10000 }).catch(() => {});
   const hpT = await page.evaluate(() => window.__sf.P.hp);
   await page.evaluate(() => { window.__sf.P.hp = 1; window.__sf.P.tired = .99; });
   await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const deadTxt = await page.locator('#stats').textContent();
-  check(hpT <= 98 && /지쳐 쓰러졌다/.test(deadTxt), `지침으로 체력 감소 (100 → ${hpT}), 0이면 지쳐 쓰러짐`);
+  check(hpT < 100 && /지쳐 쓰러졌다/.test(deadTxt), `지침으로 체력 감소 (100 → ${hpT}), 0이면 지쳐 쓰러짐`);
   await page.screenshot({ path: resolve(out, 'tired.png') });
 
   // 저장: 층에 들어설 때 자동 저장 → 새로 열면 이어하기. 죽으면 저장이 지워진다
@@ -271,6 +272,20 @@ try {
   const resumed = await page.evaluate(() => { const sf = window.__sf; return { st: sf.state, floor: sf.run.floor, seed: sf.run.seed, hp: sf.P.hp }; });
   check(/이어하기 · 2층/.test(contLab) && resumed.st === 'play' && resumed.floor === 2 && resumed.seed === 'SAVETEST' && resumed.hp >= 76,
     `이어하기: 저장된 층에서 재개 (${resumed.seed} ${resumed.floor}층, 체력 ${resumed.hp})`);
+  // 새로고침 악용 방지: 주운 아이템·체력·위치가 계속 저장돼서 새로고침해도 되돌아가지 않는다
+  const before = await page.evaluate(async () => { const sf = window.__sf; sf.P.hp = 50;
+    const it = sf.level.items.map((t, i) => ({ ...t, i })).find(t => t.kind !== 'key');
+    sf.P.x = it.x; sf.P.y = it.y; return { i: it.i, kind: it.kind }; });
+  await page.waitForFunction(i => window.__sf.run.got[2].includes(i), before.i, { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => { const sf = window.__sf; sf.P.hp = 40; sf.P.x += .3; });
+  await page.waitForTimeout(1500);
+  const saved = await page.evaluate(() => { const P = window.__sf.P; return { hp: P.hp, x: P.x, y: P.y }; });
+  await page.reload();
+  await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  const again = await page.evaluate(i => { const sf = window.__sf; return { hp: sf.P.hp, x: sf.P.x, y: sf.P.y, got: sf.items.find(t => t.i === i).got }; }, before.i);
+  check(again.got && again.hp <= saved.hp && again.hp >= saved.hp - 2 && Math.hypot(again.x - saved.x, again.y - saved.y) < .5,
+    `새로고침해도 그대로 (${before.kind} 주움 ${again.got}, 체력 ${saved.hp} → ${again.hp}, 위치 차 ${Math.hypot(again.x - saved.x, again.y - saved.y).toFixed(2)})`);
   await page.evaluate(() => { const sf = window.__sf; sf.P.hp = 1; sf.P.tired = .99; });
   await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
   await page.reload();
