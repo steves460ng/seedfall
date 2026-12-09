@@ -31,7 +31,6 @@ try {
   await page.goto('file://' + resolve(root, 'index.html'));
   await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
   check(true, '페이지 로드, 타이틀 화면');
-  check(await page.locator('#items .item', { hasText: '웨이브' }).count() === 0, '웨이브 모드는 메뉴에서 숨김');
   await page.screenshot({ path: resolve(out, 'title.png') });
 
   const gen = await page.evaluate((SEEDS) => {
@@ -147,31 +146,6 @@ try {
   await page.evaluate(() => { const sf = window.__sf; sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
   await page.waitForTimeout(200);
   check(await page.evaluate(() => window.__sf.state === 'play' && window.__sf.run.floor === window.__sf.run.goal + 2), '무한 모드에선 클리어 화면 없이 계속');
-  // 웨이브 모드: 대형이 움직이고, 다 잡으면 다음 웨이브, 침공당하면 목숨이 준다
-  await page.evaluate(() => { window.__sf.S.diff = 2; window.__sf.S.map = 0; window.__sf.startArena(); });
-  await page.waitForTimeout(300);
-  const w0 = await page.evaluate(() => { const sf = window.__sf; return { st: sf.state, n: sf.ents.length, total: sf.wave.total, x: sf.ents[0].x, lives: sf.run.lives, wave: sf.run.wave }; });
-  check(w0.st === 'play' && w0.wave === 1 && w0.n === w0.total && w0.n >= 18, `웨이브 모드 시작 (적 ${w0.n}마리, 목숨 ${w0.lives})`);
-  await page.waitForTimeout(800);
-  const x1 = await page.evaluate(() => window.__sf.ents[0].x);
-  check(Math.abs(x1 - w0.x) > 0.3, `대형이 행진한다 (${(x1 - w0.x).toFixed(2)} 타일)`);
-  await page.screenshot({ path: resolve(out, 'wave.png') });
-  const sc0 = await page.evaluate(() => window.__sf.run.score);
-  await page.evaluate(() => { const sf = window.__sf; sf.P.yaw = 0; sf.P.y = 18; for (const e of sf.ents) e.hp = 1; sf.P.x = sf.ents.find(e => e.form).x; });
-  await page.keyboard.down('ControlLeft'); await page.waitForTimeout(250); await page.keyboard.up('ControlLeft');
-  check(await page.evaluate(() => window.__sf.run.score) > sc0, '웨이브 모드: 적을 맞히면 점수');
-  await page.evaluate(() => { for (const e of window.__sf.ents) if (e.type !== 'bonus') e.st = 'dead'; });
-  await page.waitForTimeout(2800);
-  check(await page.evaluate(() => window.__sf.run.wave) === 2, '웨이브 클리어 → 다음 웨이브');
-  const lv = await page.evaluate(() => window.__sf.run.lives);
-  await page.evaluate(() => { window.__sf.wave.oy = 20; });
-  // CI 러너는 프레임이 느려 고정 시간 대기로는 게임 시간이 모자랄 수 있다: 목숨이 바뀔 때까지 기다린다
-  await page.waitForFunction(lv => window.__sf.run.lives !== lv, lv, { timeout: 5000 }).catch(() => {});
-  check(await page.evaluate(() => window.__sf.run.lives) === lv - 1, '침공당하면 목숨 -1');
-  await page.evaluate(() => { window.__sf.run.lives = 1; window.__sf.P.inv = 0; window.__sf.wave.oy = 20; });
-  await page.waitForTimeout(1600);
-  check(await page.evaluate(() => window.__sf.state) === 'dead' && (await page.locator('#stats').textContent()).includes('점수'), '목숨 0 → 게임 오버, 점수 표시');
-  await page.evaluate(() => { window.__sf.S.map = 1; window.__sf.startRun('AFTERWAVE'); });
   // 지도 사용 설정을 끄면 Tab으로 지도가 열리지 않는다
   await page.evaluate(() => { window.__sf.S.map = 0; window.__sf.startRun('MAPOFF'); });
   await page.waitForTimeout(300);
@@ -252,13 +226,14 @@ try {
   check(m1 === 1 && m2 === 0 && m4 === 0, `방 표시: 표시 ${m1} → 다시 누르면 ${m2} → 복도에선 ${m4}`);
   // 지침: 시간이 지나면 체력이 줄고, 0이 되면 지쳐 쓰러진다
   await page.evaluate(() => { const sf = window.__sf; sf.startRun('TIRED'); sf.ents.forEach(e => { e.hp = 0; e.st = 'dead'; }); sf.P.hp = 100; });
-  await page.waitForFunction(() => window.__sf.P.hp <= 98, null, { timeout: 30000 }).catch(() => {});
+  await page.evaluate(() => { window.__sf.P.tired = .9; });
+  await page.waitForFunction(() => window.__sf.P.hp < 100, null, { timeout: 10000 }).catch(() => {});
   const hpT = await page.evaluate(() => window.__sf.P.hp);
   await page.evaluate(() => { window.__sf.P.hp = 1; window.__sf.P.tired = .99; });
   await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const deadTxt = await page.locator('#stats').textContent();
-  check(hpT <= 98 && /지쳐 쓰러졌다/.test(deadTxt), `지침으로 체력 감소 (100 → ${hpT}), 0이면 지쳐 쓰러짐`);
+  check(hpT < 100 && /지쳐 쓰러졌다/.test(deadTxt), `지침으로 체력 감소 (100 → ${hpT}), 0이면 지쳐 쓰러짐`);
   await page.screenshot({ path: resolve(out, 'tired.png') });
 
   // 저장: 층에 들어설 때 자동 저장 → 새로 열면 이어하기. 죽으면 저장이 지워진다
@@ -271,6 +246,20 @@ try {
   const resumed = await page.evaluate(() => { const sf = window.__sf; return { st: sf.state, floor: sf.run.floor, seed: sf.run.seed, hp: sf.P.hp }; });
   check(/이어하기 · 2층/.test(contLab) && resumed.st === 'play' && resumed.floor === 2 && resumed.seed === 'SAVETEST' && resumed.hp >= 76,
     `이어하기: 저장된 층에서 재개 (${resumed.seed} ${resumed.floor}층, 체력 ${resumed.hp})`);
+  // 새로고침 악용 방지: 주운 아이템·체력·위치가 계속 저장돼서 새로고침해도 되돌아가지 않는다
+  const before = await page.evaluate(async () => { const sf = window.__sf; sf.P.hp = 50;
+    const it = sf.level.items.map((t, i) => ({ ...t, i })).find(t => t.kind !== 'key');
+    sf.P.x = it.x; sf.P.y = it.y; return { i: it.i, kind: it.kind }; });
+  await page.waitForFunction(i => window.__sf.run.got[2].includes(i), before.i, { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => { const sf = window.__sf; sf.P.hp = 40; sf.P.x += .3; });
+  await page.waitForTimeout(1500);
+  const saved = await page.evaluate(() => { const P = window.__sf.P; return { hp: P.hp, x: P.x, y: P.y }; });
+  await page.reload();
+  await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  const again = await page.evaluate(i => { const sf = window.__sf; return { hp: sf.P.hp, x: sf.P.x, y: sf.P.y, got: sf.items.find(t => t.i === i).got }; }, before.i);
+  check(again.got && again.hp <= saved.hp && again.hp >= saved.hp - 2 && Math.hypot(again.x - saved.x, again.y - saved.y) < .5,
+    `새로고침해도 그대로 (${before.kind} 주움 ${again.got}, 체력 ${saved.hp} → ${again.hp}, 위치 차 ${Math.hypot(again.x - saved.x, again.y - saved.y).toFixed(2)})`);
   await page.evaluate(() => { const sf = window.__sf; sf.P.hp = 1; sf.P.tired = .99; });
   await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
   await page.reload();

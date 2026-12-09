@@ -45,7 +45,7 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 4. **패드만으로 끝까지 플레이할 수 있어야 한다.** 메뉴, 설정, 재시작 모두 패드로 조작 가능해야 한다 (`padMenu()`).
 5. **에셋 라이선스.** 둠 원작 리소스(텍스처, 스프라이트, 사운드)는 절대 쓰지 않는다. 현재 그래픽과 소리는 전부 코드로 생성한다. 외부 에셋을 넣는다면 CC0 또는 호환 라이선스만, 출처를 README에 기록한다.
 6. **외부 의존성은 CDN 한 곳으로 고정.** three.js는 `cdn.jsdelivr.net/npm/three@0.160.0`에서 불러오고 `package.json`의 버전과 맞춘다. 버전을 올리면 두 곳 모두.
-7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, run, showMap, wave, fog, debug, S, FOE, startRun, startArena, continueRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
+7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, items, run, showMap, fog, debug, S, FOE, startRun, continueRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
 
 ## 밸런스
 
@@ -53,8 +53,9 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 - 난이도 5단계는 `DIFF` 표의 배율로 적용한다 ('보통'=FOE 기준값). 맵 모양은 난이도와 무관하게 같고, 쉬운 난이도는 시드 해시로 적 일부를 빼며 적 체력·속도·공격 간격·받는 피해·회복·탄약에 배율을 건다. 런 시작 때 `run.diff`로 고정된다.
 - 엔딩층은 `run.goal = goalFor(seed, diff)`: `GOALS[diff]` 범위 안에서 시드 해시로 정한다 (화면엔 숨기고, 남은 층이 2·1·0이면 층 시작 메시지로 암시, 마지막 층 출구는 `T.final`). 닿으면 탈출 화면(`state==='clear'`, 제목 ESCAPED), 계속 올라가면 `run.endless`가 켜져 무한 모드. 엔딩층 너머는 `DEEP` 표대로 적이 세진다.
 - 층이 깊을수록 방이 늘어난다: 메인 경로 길이(층마다 +1, 최대 24), 보너스 방(2층마다 +1), 열쇠 가지 깊이, 루프 수가 `generate()`에서 층에 따라 커진다.
-- 지침: `DIFF.drain`(초당 체력 감소)만큼 `update()`에서 `P.tired`에 쌓아 1씩 깎는다. 0이면 `run.cause='지쳐 쓰러졌다'`로 사망. 체크포인트 없음 (죽으면 끝).
-- 저장: `loadFloor()` 끝에서 `saveRun()`이 localStorage `seedfall.save`에 런·플레이어 상태(층 시작 시점)를 쓴다. 타이틀에 이어하기(`continueRun()`). 사망(`hurtPlayer`, 지침)과 탈출 때 `clearSave()`.
+- 방 조도: 생성기의 `roomLight()` (어두운 방 22%, 보통 53%, 밝은 방 25%, 시작 방 .98, 복도 .6).
+- 지침: `DIFF.drain`(초당 체력 감소, 보통 10초에 1)만큼 `update()`에서 `P.tired`에 쌓아 1씩 깎는다. 0이면 `run.cause='지쳐 쓰러졌다'`로 사망. 체크포인트 없음 (죽으면 끝).
+- 저장: `saveRun()`이 localStorage `seedfall.save`에 쓴다 (`loadFloor()` 끝, 플레이 중 1초마다 `saveT`, 아이템 주울 때, `pagehide`/숨김). 위치·체력·지침과 층별 `run.got`(주운 아이템 번호)·`run.dead`(처치한 적 번호)·`run.sg`(샷건 배치 여부)를 남겨 새로고침 악용을 막는다. 층에 다시 와도 이 상태가 유지되고, 그 층에서 주운 열쇠는 계속 갖는다. 타이틀에 이어하기(`continueRun()`, 저장한 자리에서 재개). 사망(`hurtPlayer`, 지침)과 탈출 때 `clearSave()` (`run.over`가 켜져 다시 저장되지 않는다).
 - 방 표시: `edge.mark`(F / 패드 B / 터치 MARK) → `toggleMark()`, `run.marks[floor][room]={x,y}`. 지도(`drawMarked`)는 표시한 방만, 맵 전체 크기 기준으로 그린다. `debugMap`(`?debug` 또는 `__sf.debug`)이면 예전 생성 그래프 지도.
 - 층별 적 수는 `foesFor()` (1층 3 → 최대 12), maw 비율은 `generate()`의 maw 확률 식. 적은 방이 아니라 층 전체 예산으로 흩뿌린다.
 - 트랩: 꺼지는 바닥 `trapsFor()` (2층부터, `M.trap` 2×2, 방 안 십자선 밖 → 늘 피해 갈 수 있음, 테스트가 확인), 정전 방 `darkFor()` (3층부터, `node.dark`, `update()`에서 안개 거리로 시야 축소). 꺼지는 바닥에 .5초 서 있으면 `run.floor--`, `run.falls++`, `loadFloor(true)`로 아래층 zone 0 방에 떨어진다.
@@ -71,13 +72,6 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 - `dropsFor()` (1층 0, 2~4층 1, 5~7층 2, 8층~ 3)만큼 루프보다 먼저 `drop` 간선을 시도한다: 같은 zone, 붙은 슬롯, 그래프 거리 3 이상. a→b 방향.
 - 복도를 다 판 뒤(6b) 낙하 복도의 방 밖 칸을 a쪽부터 BFS 거리로 .45씩 올리고(최대 1.35), b쪽 방과 맞닿는 칸은 .9 이상이어야 한다. 복도를 다른 간선과 나눠 쓰거나 옆길이 붙으면 평평한 `loop`로 바꾼다. 낙하 복도에는 문을 두지 않는다.
 - b→a는 트리 경로(같은 zone)로 늘 이어져 있어서 떨어져도 갇히지 않는다.
-
-## 웨이브 모드
-
-- 지금은 메뉴에서 숨겨 두었다 (`WAVE_ON=false`). 코드와 테스트는 유지되고 `__sf.startArena()`로 실행된다.
-- `run.mode`가 `'arena'`면 웨이브 모드, 아니면 층 모드(`'floors'`). 아레나 맵은 `generate()`가 아니라 `makeArena()`가 만든다 (생성기 불변식과 무관).
-- 대형 이동·사격·돌진·보너스 적·웨이브 전환은 `updWave()`, 수치는 `ARENA` 표. 대형 소속 적은 `e.form`이 있고 `updEnts()`의 추적 AI를 건너뛴다.
-- 목숨은 `loseLife()`, 점수는 `addScore()`, 최고 점수는 localStorage `seedfall.best`(난이도별).
 
 ## 좌표와 단위
 
