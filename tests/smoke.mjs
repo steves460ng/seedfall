@@ -149,7 +149,8 @@ try {
   check(await page.evaluate(() => window.__sf.run.wave) === 2, '웨이브 클리어 → 다음 웨이브');
   const lv = await page.evaluate(() => window.__sf.run.lives);
   await page.evaluate(() => { window.__sf.wave.oy = 20; });
-  await page.waitForTimeout(200);
+  // CI 러너는 프레임이 느려 고정 시간 대기로는 게임 시간이 모자랄 수 있다: 목숨이 바뀔 때까지 기다린다
+  await page.waitForFunction(lv => window.__sf.run.lives !== lv, lv, { timeout: 5000 }).catch(() => {});
   check(await page.evaluate(() => window.__sf.run.lives) === lv - 1, '침공당하면 목숨 -1');
   await page.evaluate(() => { window.__sf.run.lives = 1; window.__sf.P.inv = 0; window.__sf.wave.oy = 20; });
   await page.waitForTimeout(1600);
@@ -175,10 +176,15 @@ try {
           return { floor: sf.run.floor, z: L.fh[i] }; } } } return null; });
   check(ledge && ledge.floor === 2, `2층에 낙하 지점 (${ledge && ledge.z.toFixed(2)} 높이)`);
   if (ledge) {
-    await page.keyboard.down('KeyW'); await page.waitForTimeout(700); await page.keyboard.up('KeyW'); await page.waitForTimeout(300);
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(() => window.__sf.P.z < .05, null, { timeout: 5000 }).catch(() => {});   // 느린 CI에서도 착지할 때까지
+    await page.keyboard.up('KeyW');
     const z1 = await page.evaluate(() => window.__sf.P.z);
     await page.evaluate(() => { window.__sf.P.yaw += Math.PI; });
-    await page.keyboard.down('KeyW'); await page.waitForTimeout(900); await page.keyboard.up('KeyW');
+    const back0 = await page.evaluate(() => ({ x: window.__sf.P.x, y: window.__sf.P.y }));
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(b => Math.hypot(window.__sf.P.x - b.x, window.__sf.P.y - b.y) > 1.5, back0, { timeout: 5000 }).catch(() => {});   // 벽까지 걸어가게
+    await page.waitForTimeout(400); await page.keyboard.up('KeyW');
     const z2 = await page.evaluate(() => window.__sf.P.z);
     check(z1 < .1 && z2 < .1, `낙하 후 되돌아 못 올라감 (높이 ${ledge.z.toFixed(2)} → ${z1.toFixed(2)} → 다시 걸어도 ${z2.toFixed(2)})`);
   }
