@@ -133,6 +133,27 @@ try {
   check(await m.evaluate(() => window.__sf.state) === 'pause', '모바일: II 버튼으로 일시정지');
   await m.locator('#items .item').first().tap(); await m.waitForTimeout(150);
   check(await m.evaluate(() => window.__sf.state) === 'play', '모바일: 탭으로 계속하기');
+  // 설정에서 조이스틱 좌우 = 회전(둠식)으로 바꾸고 조이스틱 오른쪽 → 제자리 회전
+  await touch('touchStart', [{ x: pb.x + 20, y: pb.y + 20, id: 6 }]); await touch('touchEnd', []);
+  await m.waitForTimeout(150);
+  const row = m.locator('#items .item', { hasText: '조이스틱 좌우' });
+  await row.locator('.arr').last().tap();
+  check((await row.textContent()).includes('회전'), '모바일: 설정에서 조이스틱 모드를 회전으로');
+  await m.locator('#items .item').first().tap(); await m.waitForTimeout(150);
+  p0 = await pos();
+  await touch('touchStart', [{ x: 150, y: 260, id: 7 }]);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [{ x: 150 + i * 12, y: 260, id: 7 }]);
+  await m.waitForTimeout(500);
+  await touch('touchEnd', []);
+  p1 = await pos();
+  check(p1.yaw - p0.yaw < -0.5 && Math.hypot(p1.x - p0.x, p1.y - p0.y) < 0.2, `모바일 둠식: 조이스틱 오른쪽 = 오른쪽 회전 (${(p1.yaw - p0.yaw).toFixed(2)} rad, 이동 ${Math.hypot(p1.x - p0.x, p1.y - p0.y).toFixed(2)})`);
+  p0 = p1;
+  await touch('touchStart', [{ x: 150, y: 260, id: 8 }]);
+  for (let i = 1; i <= 5; i++) await touch('touchMove', [{ x: 150, y: 260 - i * 12, id: 8 }]);
+  await m.waitForTimeout(500);
+  await touch('touchEnd', []);
+  p1 = await pos();
+  check(Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.3, '모바일 둠식: 조이스틱 위 = 전진');
   // 외부 패드 연결 → 스틱 입력 시 터치 UI 숨김, 패드로 이동
   p0 = await pos();
   await m.evaluate(() => { window.__fakePad.connected = true; window.__fakePad.axes[1] = -1; });
