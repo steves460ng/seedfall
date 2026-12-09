@@ -45,7 +45,7 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 4. **패드만으로 끝까지 플레이할 수 있어야 한다.** 메뉴, 설정, 재시작 모두 패드로 조작 가능해야 한다 (`padMenu()`).
 5. **에셋 라이선스.** 둠 원작 리소스(텍스처, 스프라이트, 사운드)는 절대 쓰지 않는다. 현재 그래픽과 소리는 전부 코드로 생성한다. 외부 에셋을 넣는다면 CC0 또는 호환 라이선스만, 출처를 README에 기록한다.
 6. **외부 의존성은 CDN 한 곳으로 고정.** three.js는 `cdn.jsdelivr.net/npm/three@0.160.0`에서 불러오고 `package.json`의 버전과 맞춘다. 버전을 올리면 두 곳 모두.
-7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, items, run, showMap, wave, fog, debug, S, FOE, startRun, startArena, continueRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
+7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, items, run, showMap, fog, debug, S, FOE, startRun, continueRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
 
 ## 밸런스
 
@@ -72,13 +72,6 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 - `dropsFor()` (1층 0, 2~4층 1, 5~7층 2, 8층~ 3)만큼 루프보다 먼저 `drop` 간선을 시도한다: 같은 zone, 붙은 슬롯, 그래프 거리 3 이상. a→b 방향.
 - 복도를 다 판 뒤(6b) 낙하 복도의 방 밖 칸을 a쪽부터 BFS 거리로 .45씩 올리고(최대 1.35), b쪽 방과 맞닿는 칸은 .9 이상이어야 한다. 복도를 다른 간선과 나눠 쓰거나 옆길이 붙으면 평평한 `loop`로 바꾼다. 낙하 복도에는 문을 두지 않는다.
 - b→a는 트리 경로(같은 zone)로 늘 이어져 있어서 떨어져도 갇히지 않는다.
-
-## 웨이브 모드
-
-- 지금은 메뉴에서 숨겨 두었다 (`WAVE_ON=false`). 코드와 테스트는 유지되고 `__sf.startArena()`로 실행된다.
-- `run.mode`가 `'arena'`면 웨이브 모드, 아니면 층 모드(`'floors'`). 아레나 맵은 `generate()`가 아니라 `makeArena()`가 만든다 (생성기 불변식과 무관).
-- 대형 이동·사격·돌진·보너스 적·웨이브 전환은 `updWave()`, 수치는 `ARENA` 표. 대형 소속 적은 `e.form`이 있고 `updEnts()`의 추적 AI를 건너뛴다.
-- 목숨은 `loseLife()`, 점수는 `addScore()`, 최고 점수는 localStorage `seedfall.best`(난이도별).
 
 ## 좌표와 단위
 

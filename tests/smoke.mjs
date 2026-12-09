@@ -31,7 +31,6 @@ try {
   await page.goto('file://' + resolve(root, 'index.html'));
   await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
   check(true, '페이지 로드, 타이틀 화면');
-  check(await page.locator('#items .item', { hasText: '웨이브' }).count() === 0, '웨이브 모드는 메뉴에서 숨김');
   await page.screenshot({ path: resolve(out, 'title.png') });
 
   const gen = await page.evaluate((SEEDS) => {
@@ -147,32 +146,6 @@ try {
   await page.evaluate(() => { const sf = window.__sf; sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
   await page.waitForTimeout(200);
   check(await page.evaluate(() => window.__sf.state === 'play' && window.__sf.run.floor === window.__sf.run.goal + 2), '무한 모드에선 클리어 화면 없이 계속');
-  // 웨이브 모드: 대형이 움직이고, 다 잡으면 다음 웨이브, 침공당하면 목숨이 준다
-  await page.evaluate(() => { window.__sf.S.diff = 2; window.__sf.S.map = 0; window.__sf.startArena(); });
-  await page.waitForTimeout(300);
-  const w0 = await page.evaluate(() => { const sf = window.__sf; return { st: sf.state, n: sf.ents.length, total: sf.wave.total, x: sf.ents[0].x, lives: sf.run.lives, wave: sf.run.wave }; });
-  check(w0.st === 'play' && w0.wave === 1 && w0.n === w0.total && w0.n >= 18, `웨이브 모드 시작 (적 ${w0.n}마리, 목숨 ${w0.lives})`);
-  await page.waitForTimeout(800);
-  const x1 = await page.evaluate(() => window.__sf.ents[0].x);
-  check(Math.abs(x1 - w0.x) > 0.3, `대형이 행진한다 (${(x1 - w0.x).toFixed(2)} 타일)`);
-  await page.screenshot({ path: resolve(out, 'wave.png') });
-  const sc0 = await page.evaluate(() => window.__sf.run.score);
-  await page.evaluate(() => { const sf = window.__sf; sf.P.yaw = 0; sf.P.y = 18; for (const e of sf.ents) e.hp = 1; sf.P.x = sf.ents.find(e => e.form).x; });
-  await page.keyboard.down('ControlLeft'); await page.waitForTimeout(250); await page.keyboard.up('ControlLeft');
-  check(await page.evaluate(() => window.__sf.run.score) > sc0, '웨이브 모드: 적을 맞히면 점수');
-  await page.evaluate(() => { for (const e of window.__sf.ents) if (e.type !== 'bonus') e.st = 'dead'; });
-  // 클리어 후 다음 웨이브까지 게임 시간 2.2초: CI는 프레임이 느려 고정 대기로는 모자랄 수 있다
-  await page.waitForFunction(() => window.__sf.run.wave === 2 && window.__sf.ents.length > 0, null, { timeout: 15000 }).catch(() => {});
-  check(await page.evaluate(() => window.__sf.run.wave) === 2, '웨이브 클리어 → 다음 웨이브');
-  const lv = await page.evaluate(() => window.__sf.run.lives);
-  await page.evaluate(() => { window.__sf.wave.oy = 20; });
-  // CI 러너는 프레임이 느려 고정 시간 대기로는 게임 시간이 모자랄 수 있다: 목숨이 바뀔 때까지 기다린다
-  await page.waitForFunction(lv => window.__sf.run.lives !== lv, lv, { timeout: 5000 }).catch(() => {});
-  check(await page.evaluate(() => window.__sf.run.lives) === lv - 1, '침공당하면 목숨 -1');
-  await page.evaluate(() => { window.__sf.run.lives = 1; window.__sf.P.inv = 0; window.__sf.wave.oy = 20; });
-  await page.waitForTimeout(1600);
-  check(await page.evaluate(() => window.__sf.state) === 'dead' && (await page.locator('#stats').textContent()).includes('점수'), '목숨 0 → 게임 오버, 점수 표시');
-  await page.evaluate(() => { window.__sf.S.map = 1; window.__sf.startRun('AFTERWAVE'); });
   // 지도 사용 설정을 끄면 Tab으로 지도가 열리지 않는다
   await page.evaluate(() => { window.__sf.S.map = 0; window.__sf.startRun('MAPOFF'); });
   await page.waitForTimeout(300);
