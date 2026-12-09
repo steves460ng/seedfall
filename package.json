@@ -1,0 +1,14 @@
+{
+  "name": "seedfall",
+  "private": true,
+  "type": "module",
+  "description": "랜덤맵 둠라이크 웹 FPS 프로토타입",
+  "scripts": {
+    "test": "node tests/smoke.mjs",
+    "serve": "python3 -m http.server 8080"
+  },
+  "devDependencies": {
+    "playwright": "1.49.1",
+    "three": "0.160.0"
+  }
+}
