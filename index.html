@@ -529,6 +529,16 @@ function openDoor(d,byPlayer){const D=level.doors[d];if(D.open>0||D.opening)retu
   if(D.locked){if(!byPlayer)return;const k=KEYC[D.color];if(!P.keys[D.color]){if(msgT<2)msg(k.ko+' 열쇠가 필요합니다');play('click');return}msg(k.ko+' 문을 열었다')}
   D.opening=true;play('door')}
 
+// 저장: 층에 들어설 때마다 자동 저장, 다시 열면 그 층 시작부터 이어 한다. 죽거나 탈출하면 지운다 (체크포인트 아님)
+const SAVE='seedfall.save';
+function saveRun(){if(!run||run.mode!=='floors'||state==='dead')return;try{const marks={};for(const f in run.marks||{}){marks[f]={};for(const r in run.marks[f])marks[f][r]={x:run.marks[f][r].x,y:run.marks[f][r].y}}
+  localStorage.setItem(SAVE,JSON.stringify({v:1,run:{seed:run.seed,floor:run.floor,kills:run.kills,diff:run.diff,endless:run.endless,t:run.t,goal:run.goal,falls:run.falls,marks},
+    P:{hp:P.hp,ammo:P.ammo,has:P.has,cur:P.cur}}))}catch(e){}}
+function loadSave(){try{const d=JSON.parse(localStorage.getItem(SAVE)||'null');return d&&d.v===1&&d.run&&d.P?d:null}catch(e){return null}}
+function clearSave(){try{localStorage.removeItem(SAVE)}catch(e){}}
+function continueRun(){const d=loadSave();if(!d)return startRun(randomSeed());
+  run={...d.run,mode:'floors'};wave=null;try{history.replaceState(null,'','#'+run.seed)}catch(e){}
+  P={...d.P,inv:0};loadFloor();closeMenu();msg(`${run.floor}층에서 이어 간다`)}
 function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'floors',falls:0};run.goal=goalFor(run.seed,run.diff);wave=null;
   try{history.replaceState(null,'','#'+run.seed)}catch(e){}
   P={hp:100,ammo:{b:Math.round(50*dv('ammo')),s:0},has:{pistol:true,shotgun:false},cur:'pistol',inv:0};loadFloor();closeMenu();
@@ -559,6 +569,7 @@ function loadFloor(fell){
   const need=M.locks.length>1?`열쇠 ${M.locks.length}개(${M.locks.map(c=>KEYC[c].ko.slice(0,1)).join('·')})를 모아 위로`:'빨간 열쇠를 찾아 위로';
   const left=run.endless?99:run.goal-run.floor;   // 엔딩층은 숨기고, 가까워지면 분위기로만 알려 준다
   msg(fell?`바닥이 무너졌다! ${run.floor}층으로 떨어졌다`:left===0?`${run.floor}층 · 빛이 새어 들어온다. 이게 마지막 출구다`:left===1?`${run.floor}층 · 어딘가에서 바람이 분다`:left===2?`${run.floor}층 · 공기가 조금 달라졌다`:`${run.floor}층 · ${need}`);
+  saveRun();
 }
 
 /* ---- 웨이브 모드: 방 하나, 대형을 이뤄 좌우로 행진하며 다가오는 적, 점수와 목숨 ----
@@ -641,7 +652,7 @@ function hurtEnt(e,d){e.hp-=d;wake(e);e.hurtT=.12;
     return}
   if(Math.random()<FOE[e.type].pain){e.st='pain';e.t=.22}}
 function hurtPlayer(d){if(state!=='play'||P.inv>0)return;d=Math.max(1,Math.round(d*dv('dmg')));P.hp-=d;flashR=Math.min(.7,flashR+d/30);play('hurt');rumble(.9,.3,200);
-  if(P.hp<=0){if(run.mode==='arena'){loseLife('쓰러졌다!');return}P.hp=0;state='dead';deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}
+  if(P.hp<=0){if(run.mode==='arena'){loseLife('쓰러졌다!');return}P.hp=0;state='dead';clearSave();deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}
 
 /* ================= 업데이트 ================= */
 function update(dt){
@@ -669,7 +680,7 @@ function update(dt){
   // 지침: 시간이 지나면 체력이 조금씩 줄어든다. 0이 되면 지쳐 쓰러진다 (런 끝)
   if(run.mode!=='arena'&&P.hp>0){P.tired=(P.tired||0)+dv('drain')*dt;
     if(P.tired>=1){const k=Math.floor(P.tired);P.tired-=k;P.hp-=k;if(P.hp===30)msg('숨이 가쁘다. 뭐라도 먹어야 한다');
-      if(P.hp<=0){P.hp=0;run.cause='지쳐 쓰러졌다';state='dead';deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}}
+      if(P.hp<=0){P.hp=0;run.cause='지쳐 쓰러졌다';state='dead';clearSave();deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}}
   if(edge.use){for(const t of [.8,1.4]){const i=idx(P.x+fx*t,P.y+fy*t);if(level.door[i]>=0){openDoor(level.door[i],true);break}}}
   if(edge.w1)P.cur='pistol';if(edge.w2&&P.has.shotgun)P.cur='shotgun';
   if((edge.next||edge.prev)&&P.has.shotgun){P.cur=P.cur==='pistol'?'shotgun':'pistol';play('click')}
@@ -704,7 +715,7 @@ function update(dt){
     else if(it.kind==='key'){P.keys[it.color]=true;t=KEYC[it.color].ko+' 열쇠 획득!';play('key')}
     if(ok){it.got=true;it.s.visible=false;flashY=.35;msg(t);if(it.kind!=='key')play('pick');rumble(.1,.4,60)}}
   if(run.mode==='arena')updWave(dt);
-  else if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===run.goal&&!run.endless){openMenu('clear');return}run.floor++;loadFloor();return}
+  else if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===run.goal&&!run.endless){clearSave();openMenu('clear');return}run.floor++;loadFloor();return}
   flowT-=dt;if(flowT<=0||!flow){flowT=.25;buildFlow()}
   updEnts(dt);
   for(const k of Object.keys(edge))edge[k]=0;
@@ -842,7 +853,8 @@ function openMenu(kind){menuKind=kind;resetTouch();hum(0);if(kind!=='title')stat
     :kind==='clear'?`${run.goal}층을 올라 빠져나왔다 · 떨어진 횟수 ${run.falls} · ${DIFF.name[run.diff]} · ${tm}\n원하면 다시 안으로 들어가 끝없이 올라갈 수 있다. 층마다 더 위험해진다.`:'';
   const tset=COARSE||navigator.maxTouchPoints>0?[{type:'choice',lab:'조이스틱 좌우',k:'tmode',opts:['옆걸음','회전']},rng('터치 회전 감도','tsens',.3,3,.1)]:[];
   const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name}),mapSet={type:'choice',lab:'지도 사용',k:'map',opts:['끔','켬']};
-  MI=kind==='title'?[fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
+  const sv=kind==='title'&&loadSave(),cont=sv&&{type:'btn',lab:`이어하기 · ${sv.run.floor}층 (시드 ${sv.run.seed} · ${DIFF.name[sv.run.diff]})`,act:continueRun};
+  MI=kind==='title'?[...(cont?[cont]:[]),fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},...(S.map?[{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{if(S.map)showMap=!showMap;closeMenu()}}]:[]),again,fresh,diff('난이도 (새 런부터)'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='clear'?[{type:'btn',lab:'계속 올라가기 (끝없는 위)',act:()=>{run.endless=true;run.floor++;loadFloor();closeMenu()}},again,fresh,diff('난이도 (새 런부터)')]
     :arena?[again,fresh,diff('난이도')]:[again,fresh,...(WAVE_ON?[waveBtn]:[]),seedIn('다른 시드로'),diff('난이도')];
@@ -881,7 +893,7 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   touchEl.classList.toggle('show',state==='play'&&!menuOpen()&&lastDev==='touch');
   renderer.render(scene,camera);drawHUD();drawMap();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
-window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},get fog(){return scene.fog.far},get debug(){return debugMap},set debug(v){debugMap=!!v},S,FOE,startRun,startArena,hashStr};
+window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},get fog(){return scene.fog.far},get debug(){return debugMap},set debug(v){debugMap=!!v},S,FOE,startRun,startArena,continueRun,hashStr};
 </script>
 </body>
 </html>
