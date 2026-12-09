@@ -112,8 +112,8 @@ const dropsFor=f=>f<2?0:Math.min(3,1+Math.floor((f-2)/3));
 const trapsFor=f=>f<2?0:Math.min(4,1+Math.floor((f-2)/4));
 // 정전 방(들어가면 불이 꺼져 시야가 좁아진다): 1~2층 0, 3~6층 1, 7~10층 2 … 최대 4
 const darkFor=f=>f<3?0:Math.min(4,1+Math.floor((f-3)/4));
-// 층당 적 수: 적은 드물고 위협적인 존재 (1층 3마리 → 18층부터 12마리)
-const foesFor=f=>Math.min(12,3+Math.floor(f/2));
+// 층당 적 수: 층마다 최대 3마리. 대신 강하고(FOE.str), 죽어도 되살아나고, 층 전체를 떠돈다
+const foesFor=f=>3;
 // 열쇠 색: 인덱스 0 파랑, 1 노랑, 2 빨강. K개면 뒤에서 K개를 쓴다 (출구 앞 문은 늘 빨강)
 const KEYC=[{ko:'파란',en:'BLUE',hex:'#3a8bff',dk:'#1a3f9a'},{ko:'노란',en:'YELLOW',hex:'#ffd21a',dk:'#9a7a08'},{ko:'빨간',en:'RED',hex:'#ff2a2a',dk:'#b01b12'}];
 // 방 조도: 어두운 방(22%), 보통(53%), 밝은 방(25%). R 호출 수는 예전과 같다
@@ -397,8 +397,11 @@ const SFX={pistol:()=>{noise(.14,2600,.45);tone(170,60,.09,'square',.15)},shotgu
   buzz:()=>{tone(120,120,.2,'sawtooth',.03);noise(.04,4000,.05)},
   stepSoft:()=>{noise(.09,520,.2);tone(95,55,.07,'sine',.16)},stepHard:()=>{noise(.06,1900,.18);tone(160,90,.06,'triangle',.1)},
   far:()=>noise(1.4,160,.12),knock:()=>{noise(.08,700,.12);setTimeout(()=>noise(.08,700,.1),260);setTimeout(()=>noise(.08,700,.09),520)},
-  drone:()=>{tone(55,52,3,'sine',.06);tone(82,80,3,'sine',.03)}};
-const play=k=>{try{SFX[k]()}catch(e){}};
+  drone:()=>{tone(55,52,3,'sine',.06);tone(82,80,3,'sine',.03)},
+  // 으르렁: v는 거리에 따른 크기(0~1), hi면 기는 것(maw)의 더 높고 거친 소리
+  growl:(v,hi)=>{const f=hi?95:62;tone(f,f*.78,1.2,'sawtooth',.07*v);tone(f*1.03,f*.8,1.1,'sawtooth',.05*v);noise(1.1,hi?520:300,.16*v);
+    setTimeout(()=>{tone(f*.9,f*.7,.8,'sawtooth',.05*v);noise(.7,hi?420:240,.1*v)},650)}};
+const play=(k,...a)=>{try{SFX[k](...a)}catch(e){}};
 let ambT=12,saveT=1;
 
 /* ================= 입력 레이어: 장치 → 액션 ================= */
@@ -486,7 +489,10 @@ function rumble(s,w,ms){try{const v=pad&&pad.vibrationActuator;if(v&&v.playEffec
 /* ================= 게임 상태 ================= */
 let state='title',showMap=false,run=null,P=null,ents=[],items=[],shots=[],puffs=[],flow=null,flowT=0,message='',msgT=0,flashR=0,flashY=0,transT=0,deadT=0,time=0;
 // 적 밸런스: 여기서 한꺼번에 조정한다
-const FOE={cinder:{hp:30,speed:2.4,shotDmg:[6,10],shotSpeed:6.5,shotCool:[1.6,1.6],range:15,pain:.6},
+// str: 체력·피해 배율 (1층 3배 → 15층부터 5배), ammoKeep: 탄약 아이템이 남는 비율 (1/8), respawn: 되살아나기까지 초(최소, +랜덤)
+// wander: 배회 속도 배율, forget: 플레이어를 놓친 뒤 배회로 돌아가기까지 초, growl: 으르렁 소리가 들리는 경로 거리(타일)와 간격(초)
+const FOE={str:[3,5,15],ammoKeep:1/8,respawn:[45,30],wander:.55,forget:12,growl:{range:24,every:[4,5]},
+  cinder:{hp:30,speed:2.4,shotDmg:[6,10],shotSpeed:6.5,shotCool:[1.6,1.6],range:15,pain:.6},
   maw:{hp:55,speed:3.6,bite:[6,11],biteCool:1.1,pain:.4},
   wakeCool:[.8,.7],noiseRange:14};   // 깨어난 뒤 첫 공격까지 지연(최소, +랜덤), 총소리가 깨우는 거리(경로 타일)
 // 난이도 5단계: '보통'(2)이 FOE 기준값. 맵 모양은 난이도와 무관하고, 적 일부를 빼거나 능력치에 배율을 건다
@@ -506,6 +512,7 @@ const dv=k=>DIFF[k][run?run.diff:S.diff];
 const GOALS=[[10,14],[13,18],[16,24],[22,30],[28,36]],DEEP={hp:.08,speed:.02,cool:.04,maxSpeed:1.3,minCool:.55};
 const goalFor=(seed,d)=>{const [a,b]=GOALS[d];return a+hashStr(seed+':goal:'+d)%(b-a+1)};
 const deep=()=>run&&run.goal?Math.max(0,run.floor-run.goal):0;
+const strFor=f=>{const [a,b,n]=FOE.str;return Math.min(b,a+(b-a)*(f-1)/(n-1))},fstr=()=>run?strFor(run.floor):FOE.str[0];
 const dhp=()=>1+DEEP.hp*deep(),dspeed=()=>Math.min(DEEP.maxSpeed,1+DEEP.speed*deep()),dcool=()=>Math.max(DEEP.minCool,1-DEEP.cool*deep());
 const WEAP={pistol:{cool:.36,dmg:[10,15],pel:1,spr:.01,ammo:'b',use:1},shotgun:{cool:.95,dmg:[6,10],pel:7,spr:.085,ammo:'s',use:1}};
 function msg(t){message=t;msgT=3}
@@ -568,10 +575,15 @@ function loadFloor(fell){
   run.marks||={};const mk=run.marks[run.floor]||={};for(const r in mk)addMark(mk[r]);   // 표시는 층마다 기억한다 (떨어졌다 다시 올라와도 남아 있다)
   if(M.pad&&run.floor===run.goal&&!run.endless){M.pad.material.map=T.final;M.pad.material.needsUpdate=true}
   const keep=dv('keep');   // 난이도로 적을 뺄 때도 시드 해시로 골라 같은 시드면 같은 적이 남는다
-  ents=M.enemies.map((e,i)=>({...e,i})).filter(e=>!dead.has(e.i)&&(keep>=1||(hashStr(run.seed+':'+run.floor+':'+e.i)%1000)/1000<keep)).map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
-    return {...e,z:floorAt(e.x,e.y,.3),hp:Math.round(FOE[e.type].hp*dv('hp')*dhp()),r:.32,st:'idle',t:0,cool:1+Math.random(),awake:false,anim:0,see:false,seeT:Math.random()*.3,s,bx:-1,hurtT:0}});
+  // 처치한 적(run.dead)은 시체 없이 되살아나기를 기다린다
+  ents=M.enemies.map((e,i)=>({...e,i})).filter(e=>keep>=1||(hashStr(run.seed+':'+run.floor+':'+e.i)%1000)/1000<keep).map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
+    const o={...e,z:floorAt(e.x,e.y,.3),hp:foeHp(e.type),r:.32,st:'idle',t:0,cool:1+Math.random(),awake:false,anim:0,see:false,seeT:Math.random()*.3,s,bx:-1,hurtT:0,lostT:0,grT:3+Math.random()*FOE.growl.every[1]};
+    if(dead.has(e.i)){o.st='dead';o.hp=0;s.visible=false;o.respT=FOE.respawn[0]*.5+Math.random()*FOE.respawn[1]}return o});
+  // 탄약 아이템은 1/8만 남긴다 (시드 해시로 골라 같은 시드면 같은 탄약이 남는다. 생성기 R 순서는 그대로)
+  const ammoOut=i=>(M.items[i].kind==='clip'||M.items[i].kind==='shells')&&(hashStr(run.seed+':ammo:'+run.floor+':'+i)%1000)/1000>=FOE.ammoKeep;
   items=M.items.map((it,i)=>{const dims={key:[.45,.45],shotgun:[1,.5],medkit:[.6,.6]}[it.kind]||[.45,.45];const s=sprite(it.kind==='key'?SPR.key[it.color]:SPR[it.kind],...dims);group.add(s);
     s.position.set(it.x,level.fh[idx(it.x,it.y)]+.05,it.y);return {...it,i,s}});
+  items=items.filter(it=>{if(!ammoOut(it.i))return true;group.remove(it.s);it.s.material.dispose();return false});
   for(const it of items)if(got.has(it.i)){it.got=true;it.s.visible=false;if(it.kind==='key')P.keys[it.color]=true}   // 이 층에서 주운 열쇠는 계속 갖고 있다
   shots=[];puffs=[];flow=null;flowT=0;transT=1.6;
   const need=M.locks.length>1?`열쇠 ${M.locks.length}개(${M.locks.map(c=>KEYC[c].ko.slice(0,1)).join('·')})를 모아 위로`:'빨간 열쇠를 찾아 위로';
@@ -581,10 +593,29 @@ function loadFloor(fell){
 }
 
 /* ---- 플로우 필드: 플레이어 위치에서 BFS 한 번, 모든 적이 공유 ---- */
-function buildFlow(){const D=new Int16Array(MW*MH).fill(32767),q=new Int32Array(MW*MH);let h=0,t=0;const s=idx(P.x,P.y);D[s]=0;q[t++]=s;
+function buildFlow(){flow=bfsFrom(idx(P.x,P.y))}
+// 한 칸에서 BFS: 적은 값이 작아지는 쪽으로 걸으면 그 칸에 닿는다 (플레이어 추적과 배회가 같이 쓴다)
+function bfsFrom(s){const D=new Int16Array(MW*MH).fill(32767),q=new Int32Array(MW*MH);let h=0,t=0;D[s]=0;q[t++]=s;
   while(h<t){const u=q[h++],ux=u%MW,uy=(u/MW)|0;for(const [dx,dy] of DIRS){const vx=ux+dx,vy=uy+dy;if(vx<0||vy<0||vx>=MW||vy>=MH)continue;const v=vy*MW+vx;
     if(D[v]!==32767||level.solid[v])continue;const d=level.door[v];if(d>=0&&level.doors[d].locked&&level.doors[d].open<.9)continue;
-    if(level.fh[u]-level.fh[v]>.6)continue;D[v]=D[u]+1;q[t++]=v}}flow=D}
+    if(level.fh[u]-level.fh[v]>.6)continue;D[v]=D[u]+1;q[t++]=v}}return D}
+function downhill(F,e){const ci=idx(e.x,e.y),cx=ci%MW,cy=(ci/MW)|0;let bd=F[ci],tx=e.x,ty=e.y;
+  for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){if(!ox&&!oy)continue;const j=(cy+oy)*MW+cx+ox;if(F[j]>=bd)continue;
+    if(ox&&oy&&(F[cy*MW+cx+ox]===32767||F[(cy+oy)*MW+cx]===32767))continue;bd=F[j];tx=cx+ox+.5;ty=cy+oy+.5}
+  return [tx,ty]}
+// 배회: 갈 수 있는 아무 방이나 골라 걸어가고, 닿거나 막히면 다른 방을 고른다
+function pickWander(e){const ns=level.nodes,ci=idx(e.x,e.y);
+  for(let k=0;k<6;k++){const n=ns[Math.random()*ns.length|0],F=bfsFrom(idx(n.cx+1,n.cy+1));if(F[ci]<32767&&F[ci]>4){e.wf=F;e.wT=40;return}}
+  e.wf=null;e.wT=2}
+// 되살아나기: 플레이어에게서 멀고 보이지 않는 방에서
+function respawn(e){const ns=level.nodes.filter(n=>n.role!=='start');
+  for(let k=0;k<30;k++){const n=ns[Math.random()*ns.length|0],x=n.x0+(Math.random()*n.w|0)+.5,y=n.y0+(Math.random()*n.h|0)+.5,i=idx(x,y);
+    if(level.solid[i]||level.slime[i]||level.trap[i]||!flow||flow[i]>=32767||flow[i]<18||los(x,y,P.x,P.y))continue;
+    if(DIRS.some(([dx,dy])=>level.solid[idx(x+dx,y+dy)]))continue;
+    Object.assign(e,{x,y,z:floorAt(x,y,.3),hp:foeHp(e.type),st:'idle',t:0,cool:1+Math.random(),awake:false,see:false,lostT:0,wf:null,respT:0});
+    e.s.visible=true;e.s.scale.set(e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15,1);
+    if(e.i!=null){const d=run.dead[run.floor],j=d.indexOf(e.i);if(j>=0)d.splice(j,1)}return}
+  e.respT=5}
 
 /* ---- 사격: 둠식 자동 수직 조준 (수평 2D 히트스캔) ---- */
 function puff(x,y,z,color,sz=.35){const s=sprite(SPR.puff,sz,sz);s.material.color.set(color);s.position.set(x,z,y);group.add(s);puffs.push({s,t:.25,sz})}
@@ -597,9 +628,10 @@ function fire(){const W=WEAP[P.cur];if(P.ammo[W.ammo]<W.use){play('click');P.coo
     if(best){hurtEnt(best,W.dmg[0]+Math.random()*(W.dmg[1]-W.dmg[0])|0);puff(P.x+dx*bt,P.y+dy*bt,best.z+.6,0xc01010,.3)}
     else puff(P.x+dx*(wd-.05),P.y+dy*(wd-.05),P.viewZ+.55,0xb0a898,.22)}
   if(flow)for(const e of ents){if(!e.awake&&e.st!=='dead'&&flow[idx(e.x,e.y)]<FOE.noiseRange*dv('noise'))wake(e)}}
-function wake(e){if(e.awake)return;e.awake=true;e.cool=Math.max(e.cool,FOE.wakeCool[0]+Math.random()*FOE.wakeCool[1])}
+const foeHp=t=>Math.round(FOE[t].hp*dv('hp')*dhp()*fstr());
+function wake(e){e.lostT=0;if(e.awake)return;e.awake=true;e.cool=Math.max(e.cool,FOE.wakeCool[0]+Math.random()*FOE.wakeCool[1])}
 function hurtEnt(e,d){e.hp-=d;wake(e);e.hurtT=.12;
-  if(e.hp<=0){e.st='dead';e.s.material.map=SPR[e.type][3];e.s.scale.set(1.2,1.2,1);run.kills++;play('die');if(e.i!=null)run.dead[run.floor].push(e.i);
+  if(e.hp<=0){e.st='dead';e.s.material.map=SPR[e.type][3];e.s.scale.set(1.2,1.2,1);run.kills++;play('die');e.respT=FOE.respawn[0]+Math.random()*FOE.respawn[1];if(e.i!=null)run.dead[run.floor].push(e.i);
     return}
   if(Math.random()<FOE[e.type].pain){e.st='pain';e.t=.22}}
 function hurtPlayer(d){if(state!=='play'||P.inv>0)return;d=Math.max(1,Math.round(d*dv('dmg')));P.hp-=d;flashR=Math.min(.7,flashR+d/30);play('hurt');rumble(.9,.3,200);
@@ -677,10 +709,20 @@ function updEnts(dt){
     const s=e.s;s.position.set(e.x,e.z,e.y);
     const li=level.lt[idx(e.x,e.y)];
     if(e.hurtT>0){e.hurtT-=dt;s.material.color.setRGB(1,.35,.35)}else s.material.color.setScalar(Math.min(1,li*1.3));
-    if(e.st==='dead')continue;
+    if(e.st==='dead'){if(state==='play'){if(e.respT==null)e.respT=FOE.respawn[0]+Math.random()*FOE.respawn[1];e.respT-=dt;if(e.respT<=0)respawn(e)}continue}
     const dx=P.x-e.x,dy=P.y-e.y,dist=Math.hypot(dx,dy);
     e.seeT-=dt;if(e.seeT<=0){e.seeT=.2;e.see=dist<20&&los(e.x,e.y,P.x,P.y);if(e.see&&!e.awake){wake(e);if(dist<14)play('alert')}}
-    if(!e.awake||state==='dead'){s.material.map=SPR[e.type][0];continue}
+    if(e.see)e.lostT=0;else if(e.awake){e.lostT+=dt;if(e.lostT>FOE.forget&&!(flow&&flow[idx(e.x,e.y)]<8)){e.awake=false;e.wf=null}}   // 놓치면 다시 떠돈다
+    // 근처 방에 있으면 으르렁: 경로 거리로 크기를 정한다 (벽 너머에서도 들린다)
+    if(state==='play'){e.grT-=dt;if(e.grT<=0){const G=FOE.growl;e.grT=G.every[0]+Math.random()*G.every[1];const d=flow?flow[idx(e.x,e.y)]:32767;
+      if(d<G.range&&!e.see)play('growl',Math.min(1,1.25-d/G.range),e.type==='maw')}}
+    if(state==='dead'){s.material.map=SPR[e.type][0];continue}
+    if(!e.awake){   // 배회
+      let frame=0;if(state==='play'){e.wT=(e.wT||0)-dt;if(!e.wf||e.wT<=0||e.wf[idx(e.x,e.y)]<=1)pickWander(e);
+        if(e.wf){const [tx,ty]=downhill(e.wf,e),mdx=tx-e.x,mdy=ty-e.y,m=Math.hypot(mdx,mdy);
+          if(m>.05){const sp=FOE[e.type].speed*FOE.wander*dv('speed')*dspeed()*dt;e.bx=-1;const ox=e.x,oy=e.y;moveEnt(e,mdx/m*sp,mdy/m*sp,e.r);if(e.bx>=0)openDoor(e.bx,false);
+            e.anim+=dt;frame=(e.anim*4|0)%2;if(Math.hypot(e.x-ox,e.y-oy)<sp*.2)e.wT-=dt*4}}}   // 막혀 있으면 곧 다른 방을 고른다
+      e.z=Math.max(floorAt(e.x,e.y,e.r),-1);s.material.map=SPR[e.type][frame];continue}
     e.cool-=dt;let frame=0;
     if(e.st==='pain'){e.t-=dt;frame=0;if(e.t<=0)e.st='chase'}
     else if(e.st==='attack'){e.t-=dt;frame=2;if(e.t<=0){e.st='chase';e.cool=(FOE.cinder.shotCool[0]+Math.random()*FOE.cinder.shotCool[1])*dv('cool')*dcool();
@@ -688,11 +730,9 @@ function updEnts(dt){
     else if(e.st==='bite'){e.t-=dt;frame=2;if(e.t<=0)e.st='chase'}
     else{e.st='chase';
       if(e.type==='cinder'&&e.see&&dist<FOE.cinder.range&&e.cool<=0){e.st='attack';e.t=.45}
-      else if(e.type==='maw'&&dist<1.05&&e.cool<=0&&Math.abs(P.z-e.z)<.8){const B=FOE.maw.bite;e.st='bite';e.t=.3;e.cool=FOE.maw.biteCool*dv('cool')*dcool();hurtPlayer(B[0]+Math.random()*(B[1]-B[0]+1)|0);play('bite')}
+      else if(e.type==='maw'&&dist<1.05&&e.cool<=0&&Math.abs(P.z-e.z)<.8){const B=FOE.maw.bite;e.st='bite';e.t=.3;e.cool=FOE.maw.biteCool*dv('cool')*dcool();hurtPlayer((B[0]+Math.random()*(B[1]-B[0]+1))*fstr()|0);play('bite')}
       else{let tx,ty;
-        if(e.see&&dist<4){tx=P.x;ty=P.y}else if(flow){const ci=idx(e.x,e.y),cx=ci%MW,cy=(ci/MW)|0;let bd=flow[ci];tx=e.x;ty=e.y;
-          for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){if(!ox&&!oy)continue;const j=(cy+oy)*MW+cx+ox;if(flow[j]>=bd)continue;
-            if(ox&&oy&&(flow[cy*MW+cx+ox]===32767||flow[(cy+oy)*MW+cx]===32767))continue;bd=flow[j];tx=cx+ox+.5;ty=cy+oy+.5}}
+        if(e.see&&dist<4){tx=P.x;ty=P.y}else if(flow)[tx,ty]=downhill(flow,e);
         if(tx!==undefined){const mdx=tx-e.x,mdy=ty-e.y,m=Math.hypot(mdx,mdy);
           if(m>.05&&!(e.type==='maw'&&dist<.9)){const sp=FOE[e.type].speed*dv('speed')*dspeed()*dt;e.bx=-1;moveEnt(e,mdx/m*sp,mdy/m*sp,e.r);if(e.bx>=0)openDoor(e.bx,false);e.anim+=dt}}}
       frame=(e.anim*5|0)%2}
@@ -701,7 +741,7 @@ function updEnts(dt){
   }
   for(let i=shots.length-1;i>=0;i--){const b=shots[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.s.position.set(b.x,b.z,b.y);
     const c=idx(b.x,b.y);let hit=opaque(Math.floor(b.x),Math.floor(b.y))||b.z<level.fh[c]||b.z>level.ch[c];
-    if(!hit&&Math.hypot(b.x-P.x,b.y-P.y)<.45&&Math.abs(b.z-(P.z+.5))<.7){const D=FOE.cinder.shotDmg;hurtPlayer(D[0]+Math.random()*(D[1]-D[0]+1)|0);hit=true}
+    if(!hit&&Math.hypot(b.x-P.x,b.y-P.y)<.45&&Math.abs(b.z-(P.z+.5))<.7){const D=FOE.cinder.shotDmg;hurtPlayer((D[0]+Math.random()*(D[1]-D[0]+1))*fstr()|0);hit=true}
     if(hit){puff(b.x,b.y,b.z-.2,0xff8020,.6);group.remove(b.s);b.s.material.dispose();shots.splice(i,1)}}
   for(let i=puffs.length-1;i>=0;i--){const p=puffs[i];p.t-=dt;const k=1+(.25-p.t)*4;p.s.scale.set(p.sz*k,p.sz*k,1);p.s.position.y+=dt*.3;
     if(p.t<=0){group.remove(p.s);p.s.material.dispose();puffs.splice(i,1)}}

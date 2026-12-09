@@ -57,7 +57,9 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 - 지침: `DIFF.drain`(초당 체력 감소, 보통 10초에 1)만큼 `update()`에서 `P.tired`에 쌓아 1씩 깎는다. 0이면 `run.cause='지쳐 쓰러졌다'`로 사망. 체크포인트 없음 (죽으면 끝).
 - 저장: `saveRun()`이 localStorage `seedfall.save`에 쓴다 (`loadFloor()` 끝, 플레이 중 1초마다 `saveT`, 아이템 주울 때, `pagehide`/숨김). 위치·체력·지침과 층별 `run.got`(주운 아이템 번호)·`run.dead`(처치한 적 번호)·`run.sg`(샷건 배치 여부)·`run.open`(연 문 번호)을 남겨 새로고침 악용을 막는다. 층에 다시 와도 이 상태가 유지되고, 그 층에서 주운 열쇠는 계속 갖는다. 타이틀에 이어하기(`continueRun()`, 저장한 자리에서 재개). 사망(`hurtPlayer`, 지침)과 탈출 때 `clearSave()` (`run.over`가 켜져 다시 저장되지 않는다).
 - 방 표시: `edge.mark`(F / 패드 B / 터치 MARK) → `toggleMark()`, `run.marks[floor][room]={x,y}`. 지도(`drawMarked`)는 표시한 방만, 맵 전체 크기 기준으로 그린다. `debugMap`(`?debug` 또는 `__sf.debug`)이면 예전 생성 그래프 지도.
-- 층별 적 수는 `foesFor()` (1층 3 → 최대 12), maw 비율은 `generate()`의 maw 확률 식. 적은 방이 아니라 층 전체 예산으로 흩뿌린다.
+- 층별 적 수는 `foesFor()` (층마다 3마리), maw 비율은 `generate()`의 maw 확률 식. 적은 방이 아니라 층 전체 예산으로 흩뿌린다.
+- 적 강화·행동은 `FOE` 표 윗줄: `str`(체력·피해 배율, 1층 3배 → 15층 5배, `strFor()`), `respawn`(처치 후 되살아나기까지 45~75초, 플레이어에게서 경로 18칸 이상이고 안 보이는 방에서 `respawn()`, 그때 `run.dead`에서 뺀다), `wander`(못 본 적은 `pickWander()`로 아무 방이나 골라 떠돈다, 속도 배율), `forget`(플레이어를 놓친 뒤 배회로 돌아가는 초), `growl`(경로 거리 24칸 안, 안 보이는 적이 4~9초마다 으르렁. 크기는 거리로).
+- 탄약 아이템(clip·shells)은 `FOE.ammoKeep`(1/8)만 남긴다. 생성기는 그대로 두고 `loadFloor()`에서 시드 해시로 거른다 (R 순서 불변).
 - 트랩: 꺼지는 바닥 `trapsFor()` (2층부터, `M.trap` 2×2, 방 안 십자선 밖 → 늘 피해 갈 수 있음, 테스트가 확인), 정전 방 `darkFor()` (3층부터, `node.dark`, `update()`에서 안개 거리로 시야 축소). 꺼지는 바닥에 .5초 서 있으면 `run.floor--`, `run.falls++`, `loadFloor(true)`로 아래층 zone 0 방에 떨어진다.
 
 ## 다중 잠금
