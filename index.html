@@ -55,6 +55,7 @@ h1{margin:0;font:400 clamp(26px,7vw,44px)/1.05 "Press Start 2P",monospace;color:
 #touch .tb.on{background:rgba(255,122,31,.7);color:#140803}
 #touch .fire{width:96px;height:96px;right:calc(28px + env(safe-area-inset-right));bottom:calc(15vh + 22px);border-color:rgba(212,38,27,.8);background:rgba(120,14,8,.45)}
 #touch .use{width:64px;height:64px;right:calc(140px + env(safe-area-inset-right));bottom:calc(15vh + 22px)}
+#touch .mark{width:56px;height:56px;right:calc(150px + env(safe-area-inset-right));bottom:calc(15vh + 104px);font-size:10px}
 #touch .weap{width:64px;height:64px;right:calc(40px + env(safe-area-inset-right));bottom:calc(15vh + 134px)}
 #touch .tmap,#touch .tpause{width:48px;height:48px;top:calc(12px + env(safe-area-inset-top));border-radius:8px}
 #touch .tpause{right:calc(12px + env(safe-area-inset-right))}
@@ -68,6 +69,7 @@ h1{margin:0;font:400 clamp(26px,7vw,44px)/1.05 "Press Start 2P",monospace;color:
     <div class="stk"><div class="knob"></div></div>
     <div class="tb fire" data-a="fire">FIRE</div>
     <div class="tb use" data-a="use">USE</div>
+    <div class="tb mark" data-a="mark">MARK</div>
     <div class="tb weap" data-a="weap">1/2</div>
     <div class="tb tmap" data-a="map">MAP</div>
     <div class="tb tpause" data-a="pause">II</div>
@@ -79,9 +81,9 @@ h1{margin:0;font:400 clamp(26px,7vw,44px)/1.05 "Press Start 2P",monospace;color:
       <p id="stats"></p>
       <div id="items"></div>
       <div class="keys">
-        <div><b>키보드 · 마우스</b>WASD 이동 · 마우스/←→ 회전<br>클릭·Ctrl 사격 · E/Space 문 열기<br>1·2·휠 무기 · Tab 지도 · Esc 일시정지</div>
-        <div><b>게임패드</b>왼스틱 이동 · 오른스틱 회전<br>RT·RB 사격 · A/X 문 열기<br>Y·LB 무기 · Back 지도 · Start 일시정지</div>
-        <div><b>터치</b>왼쪽 엄지로 이동 · 오른쪽 드래그로 회전<br>설정 '조이스틱 좌우'를 회전으로 하면 둠식<br>FIRE 누른 채 드래그하면 쏘며 회전<br>USE 문 열기 · 1/2 무기 · MAP · II 일시정지</div>
+        <div><b>키보드 · 마우스</b>WASD 이동 · 마우스/←→ 회전<br>클릭·Ctrl 사격 · E/Space 문 열기 · F 방 표시<br>1·2·휠 무기 · Tab 지도 · Esc 일시정지</div>
+        <div><b>게임패드</b>왼스틱 이동 · 오른스틱 회전<br>RT·RB 사격 · A/X 문 열기 · B 방 표시<br>Y·LB 무기 · Back 지도 · Start 일시정지</div>
+        <div><b>터치</b>왼쪽 엄지로 이동 · 오른쪽 드래그로 회전<br>설정 '조이스틱 좌우'를 회전으로 하면 둠식<br>FIRE 누른 채 드래그하면 쏘며 회전<br>MARK로 방 표시 (지도엔 표시한 방만)<br>USE 문 열기 · 1/2 무기 · MAP · II 일시정지</div>
       </div>
       <p class="note">패드는 버튼을 한 번 눌러야 인식돼요. 휴대폰·태블릿에 블루투스 패드를 연결해도 되고, 패드를 쓰는 동안엔 터치 버튼이 숨었다가 화면을 만지면 다시 나타나요. 휴대폰은 가로 화면을 권장해요. 미리보기 창에서 마우스 잠금이나 패드가 막히면 새 탭에서 열어 주세요.</p>
     </div>
@@ -294,6 +296,7 @@ const T={
 T.slime.anisotropy=1;
 T.crack=mkTex('crack',(g,R)=>{speck(g,R,64,64,'#4b4a46',.35);g.fillStyle='#2a2926';for(let i=0;i<64;i+=16){g.fillRect(i,0,1,64);g.fillRect(0,i,64,1)}
   g.strokeStyle='#0d0c0b';g.lineWidth=2;for(let k=0;k<5;k++){let x=32,y=32;g.beginPath();g.moveTo(x,y);for(let s=0;s<5;s++){x+=(R()-.5)*22;y+=(R()-.5)*22;g.lineTo(x,y)}g.stroke()}});   // 꺼지는 바닥: 금 간 타일
+T.mark=mkTex('mark',(g)=>{g.strokeStyle='rgba(255,236,200,.95)';g.lineWidth=5;g.lineCap='round';g.beginPath();g.moveTo(14,14);g.lineTo(50,50);g.moveTo(50,14);g.lineTo(14,50);g.stroke();g.beginPath();g.arc(32,32,26,0,7);g.stroke()});   // 분필 표시
 T.final=mkTex('final',(g)=>{const gr=g.createRadialGradient(32,32,2,32,32,32);gr.addColorStop(0,'#ffffff');gr.addColorStop(.5,'#fff2c0');gr.addColorStop(1,'#ffcf5a');g.fillStyle=gr;g.fillRect(0,0,64,64);g.strokeStyle='#ffffff';g.lineWidth=3;g.strokeRect(4,4,56,56)});   // 마지막 출구: 바깥 빛
 const LDOOR=KEYC.map((k,i)=>mkTex('ldoor'+i,(g,R)=>{speck(g,R,64,64,'#5d5f66',.3);g.fillStyle=k.dk;g.fillRect(0,22,64,20);g.fillStyle=k.hex;g.fillRect(0,22,64,2);g.fillRect(0,40,64,2);g.fillStyle='#ffe8c0';g.fillRect(24,28,10,8);g.fillRect(34,31,10,2);g.fillRect(40,31,2,5)}));
 const MAT={};for(const k of ['w0','w1','w2','w3','tile','dirt','ceil','slime','step','crack'])MAT[k]=new THREE.MeshBasicMaterial({map:T[k],vertexColors:true,side:THREE.DoubleSide});
@@ -363,7 +366,7 @@ const SFX={pistol:()=>{noise(.14,2600,.45);tone(170,60,.09,'square',.15)},shotgu
   fire:()=>tone(320,110,.35,'sawtooth',.1),hurt:()=>tone(150,60,.22,'square',.25),pick:()=>tone(620,980,.09,'square',.12),
   door:()=>noise(.7,260,.35),die:()=>tone(220,40,.5,'sawtooth',.18),alert:()=>tone(200,340,.25,'triangle',.18),
   key:()=>{tone(520,520,.1,'square',.12);setTimeout(()=>tone(780,780,.15,'square',.12),110)},bite:()=>noise(.15,900,.4),click:()=>tone(900,700,.03,'square',.08),
-  exit:()=>{tone(300,900,.5,'triangle',.18)},
+  exit:()=>{tone(300,900,.5,'triangle',.18)},mark:()=>{noise(.12,2600,.22);setTimeout(()=>noise(.18,2200,.2),120)},
   crack:()=>{noise(.35,1400,.35);setTimeout(()=>noise(.5,500,.4),180)},fall:()=>{tone(400,60,.9,'sawtooth',.16);noise(.9,300,.3)},
   flick:()=>{tone(118,122,.35,'sawtooth',.05);noise(.06,3000,.12);setTimeout(()=>noise(.05,3000,.1),140)}};
 const play=k=>{try{SFX[k]()}catch(e){}};
@@ -397,7 +400,7 @@ function readActions(dt){
     A.turn-=Math.sign(rx)*v*boost*3.4*S.sens*dt;
     if(bv(7)>.35||bv(5)>.5)A.fire=true;
     if(lx||ly||v||A.fire)lastDev='pad';
-    if(bp(0)||bp(2))edge.use=1;if(bp(3))edge.next=1;if(bp(4))edge.prev=1;if(bp(8))edge.map=1;if(bp(9))edge.pause=1;}
+    if(bp(0)||bp(2))edge.use=1;if(bp(1))edge.mark=1;if(bp(3))edge.next=1;if(bp(4))edge.prev=1;if(bp(8))edge.map=1;if(bp(9))edge.pause=1;}
   const m=Math.hypot(A.mx,A.my);if(m>1){A.mx/=m;A.my/=m}
   return A;
 }
@@ -406,7 +409,7 @@ addEventListener('keydown',e=>{audio();
   lastDev='kb';if(['Tab','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
   if(menuOpen()){menuKey(e.code);return}
   if(!e.repeat){keys.add(e.code);
-    if(e.code==='KeyE'||e.code==='Space')edge.use=1;if(e.code==='Digit1')edge.w1=1;if(e.code==='Digit2')edge.w2=1;
+    if(e.code==='KeyE'||e.code==='Space')edge.use=1;if(e.code==='KeyF')edge.mark=1;if(e.code==='Digit1')edge.w1=1;if(e.code==='Digit2')edge.w2=1;
     if(e.code==='Tab'||e.code==='KeyM')edge.map=1;if(e.code==='Escape'||e.code==='KeyP')edge.pause=1}
   else keys.add(e.code)});
 addEventListener('keyup',e=>keys.delete(e.code));
@@ -430,7 +433,7 @@ touchEl.addEventListener('pointerdown',e=>{e.preventDefault();lastDev='touch';tr
   if(a){b.classList.add('on');
     if(a==='fire'){TS.fire.add(e.pointerId);TS.look.set(e.pointerId,{x:e.clientX,b})}       // 사격 버튼은 누른 채 끌면 회전도 된다
     else{TS.look.set(e.pointerId,{x:e.clientX,b,tap:true});
-      if(a==='use')edge.use=1;else if(a==='weap')edge.next=1;else if(a==='map')edge.map=1;else if(a==='pause')edge.pause=1}
+      if(a==='use')edge.use=1;else if(a==='mark')edge.mark=1;else if(a==='weap')edge.next=1;else if(a==='map')edge.map=1;else if(a==='pause')edge.pause=1}
     return}
   if(!TS.stick&&e.clientX<innerWidth*.45){TS.stick=e.pointerId;TS.ox=e.clientX;TS.oy=e.clientY;
     stkEl.style.left=e.clientX+'px';stkEl.style.top=e.clientY+'px';stkEl.classList.add('on');return}
@@ -459,6 +462,7 @@ const FOE={cinder:{hp:30,speed:2.4,shotDmg:[6,10],shotSpeed:6.5,shotCool:[1.6,1.
   wakeCool:[.8,.7],noiseRange:14};   // 깨어난 뒤 첫 공격까지 지연(최소, +랜덤), 총소리가 깨우는 거리(경로 타일)
 // 난이도 5단계: '보통'(2)이 FOE 기준값. 맵 모양은 난이도와 무관하고, 적 일부를 빼거나 능력치에 배율을 건다
 const DIFF={name:['아주 쉬움','쉬움','보통','어려움','악몽'],
+  drain:[.1,.14,.2,.25,.33],  // 지침: 초당 깎이는 체력 (보통은 5초에 1)
   keep:[.55,.75,1,1,1],       // 맵에 배치된 적 중 남기는 비율
   dmg:[.5,.75,1,1.3,1.7],     // 플레이어가 받는 피해
   hp:[.8,.9,1,1.1,1.25],      // 적 체력
@@ -500,6 +504,13 @@ function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').s
   try{history.replaceState(null,'','#'+run.seed)}catch(e){}
   P={hp:100,ammo:{b:Math.round(50*dv('ammo')),s:0},has:{pistol:true,shotgun:false},cur:'pistol',inv:0};loadFloor();closeMenu();
   if(lastDev==='touch'&&innerHeight>innerWidth)msg('가로로 돌리면 더 넓게 보여요');}
+function addMark(m){const s=new THREE.Mesh(new THREE.PlaneGeometry(.9,.9),new THREE.MeshBasicMaterial({map:T.mark,transparent:true,depthWrite:false}));
+  s.rotation.x=-Math.PI/2;s.position.set(m.x,level.fh[idx(m.x,m.y)]+.03,m.y);group.add(s);m.mesh=s}
+// 방 표시: 지금 서 있는 방에 분필 표시를 남기거나 지운다. 지도에는 표시한 방만 보인다
+function toggleMark(){const r=level.room[idx(P.x,P.y)],mk=run.marks[run.floor];
+  if(r<0){msg('복도에는 표시할 수 없다');play('click');return}
+  if(mk[r]){const m=mk[r].mesh;group.remove(m);m.geometry.dispose();m.material.dispose();delete mk[r];msg('표시를 지웠다');play('click');return}
+  mk[r]={x:P.x,y:P.y};addMark(mk[r]);play('mark');msg(`방에 표시를 남겼다 (${Object.keys(mk).length}곳)`)}
 function loadFloor(fell){
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,!P.has.shotgun);
   if(group){scene.remove(group);disposeGroup(group)}
@@ -508,6 +519,7 @@ function loadFloor(fell){
   if(fell){   // 꺼지는 바닥으로 떨어졌다: 아래층의 첫 구역(zone 0) 방 하나에 떨어진다 → 열쇠를 다시 모을 수 있다
     const c=M.nodes.filter(n=>n.zone===0&&n.role!=='exit'),n=c[hashStr(run.seed+':fall:'+run.floor+':'+run.falls)%c.length];
     P.x=n.cx+1;P.y=n.cy+1;P.z=1.2;P.vz=0}
+  run.marks||={};const mk=run.marks[run.floor]||={};for(const r in mk)addMark(mk[r]);   // 표시는 층마다 기억한다 (떨어졌다 다시 올라와도 남아 있다)
   if(M.pad&&run.floor===run.goal&&!run.endless){M.pad.material.map=T.final;M.pad.material.needsUpdate=true}
   const keep=dv('keep');   // 난이도로 적을 뺄 때도 시드 해시로 골라 같은 시드면 같은 적이 남는다
   ents=M.enemies.filter((e,i)=>keep>=1||(hashStr(run.seed+':'+run.floor+':'+i)%1000)/1000<keep).map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
@@ -624,6 +636,11 @@ function update(dt){
   const fl=floorAt(P.x,P.y,.3);if(P.z>fl){P.vz-=22*dt;P.z=Math.max(fl,P.z+P.vz*dt)}else{P.z=fl;P.vz=0}
   P.viewZ+=(P.z-P.viewZ)*Math.min(1,dt*12);
   const spd=Math.hypot(P.vx,P.vy);P.bob+=dt*spd*1.6;P.bobAmt+=((spd>.5?1:0)-P.bobAmt)*Math.min(1,dt*8);
+  if(edge.mark&&run.mode!=='arena')toggleMark();
+  // 지침: 시간이 지나면 체력이 조금씩 줄어든다. 0이 되면 지쳐 쓰러진다 (런 끝)
+  if(run.mode!=='arena'&&P.hp>0){P.tired=(P.tired||0)+dv('drain')*dt;
+    if(P.tired>=1){const k=Math.floor(P.tired);P.tired-=k;P.hp-=k;if(P.hp===30)msg('숨이 가쁘다. 뭐라도 먹어야 한다');
+      if(P.hp<=0){P.hp=0;run.cause='지쳐 쓰러졌다';state='dead';deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}}
   if(edge.use){for(const t of [.8,1.4]){const i=idx(P.x+fx*t,P.y+fy*t);if(level.door[i]>=0){openDoor(level.door[i],true);break}}}
   if(edge.w1)P.cur='pistol';if(edge.w2&&P.has.shotgun)P.cur='shotgun';
   if((edge.next||edge.prev)&&P.has.shotgun){P.cur=P.cur==='pistol'?'shotgun':'pistol';play('click')}
@@ -731,8 +748,11 @@ function drawHUD(){
 }
 
 /* ================= 2D 디버그 지도: 생성 그래프 오버레이 ================= */
+// 지도: 평소엔 표시한 방만 보인다. 생성 그래프까지 보이는 디버그 지도는 주소에 ?debug를 붙이거나 __sf.debug=true
+let debugMap=/[?&]debug\b/.test(location.search);
 function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if(!showMap||!level||state==='title')return;
   g.fillStyle='rgba(8,4,2,.94)';g.fillRect(0,0,W,H);
+  if(!debugMap&&run.mode!=='arena'){drawMarked(W,H,g);return}
   let x0=MW,y0=MH,x1=0,y1=0;for(let i=0;i<MW*MH;i++)if(!level.solid[i]){const x=i%MW,y=(i/MW)|0;x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x+1);y1=Math.max(y1,y+1)}
   const bw=x1-x0+2,bh=y1-y0+2,top=46*DPR,cs=Math.max(2,Math.floor(Math.min((W-32*DPR)/bw,(H-top-60*DPR)/bh))),ox=((W-cs*bw)/2|0)-(x0-1)*cs,oy=top+((H-top-60*DPR-cs*bh)/2|0)-(y0-1)*cs;
   for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x;if(level.solid[i])continue;
@@ -755,6 +775,19 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
   g.fillText('주황=메인  색 막대=잠긴 문(같은 색 K=열쇠)  하늘=루프  보라 화살표=낙하  적갈=꺼지는 바닥  어두운 방=정전  베이지=가지  S 시작 · E 출구 · + 보너스  밝을수록 높음',16*DPR,H-22*DPR);
 }
 
+function drawMarked(W,H,g){const mk=run.marks[run.floor]||{},top=46*DPR,cs=Math.max(2,Math.floor(Math.min((W-32*DPR)/(MW+2),(H-top-60*DPR)/(MH+2)))),
+    ox=((W-cs*(MW+2))/2|0)+cs,oy=top+((H-top-60*DPR-cs*(MH+2))/2|0)+cs;   // 맵 전체 크기로 그려서 표시 안 한 곳의 모양은 드러나지 않는다
+  g.strokeStyle='rgba(166,139,114,.25)';g.lineWidth=DPR;g.strokeRect(ox-cs,oy-cs,(MW+2)*cs,(MH+2)*cs);
+  for(let y=0;y<MH;y++)for(let x=0;x<MW;x++){const i=y*MW+x,r=level.room[i];if(r<0||!mk[r]||level.solid[i])continue;
+    const v=Math.round(70+(level.fh[i]+.5)*55);g.fillStyle=`rgb(${v},${v*.8|0},${v*.62|0})`;g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}
+  g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff2d8';g.font=`${Math.max(10,cs*1.6)|0}px "Press Start 2P",monospace`;
+  for(const r in mk)g.fillText('X',ox+mk[r].x*cs,oy+mk[r].y*cs);
+  const px=ox+P.x*cs,py=oy+P.y*cs,fx=-Math.sin(P.yaw),fy=-Math.cos(P.yaw),k=Math.max(cs,4*DPR);g.fillStyle='#ff7a1f';g.beginPath();g.moveTo(px+fx*k*1.4,py+fy*k*1.4);g.lineTo(px-fx*k*.7-fy*k*.7,py-fy*k*.7+fx*k*.7);g.lineTo(px-fx*k*.7+fy*k*.7,py-fy*k*.7-fx*k*.7);g.fill();
+  const n=Object.keys(mk).length;g.textAlign='left';g.textBaseline='alphabetic';g.fillStyle='#f3e3cf';g.font=`${18*DPR}px "Do Hyeon",sans-serif`;
+  g.fillText(`${run.floor}층 · 표시한 방 ${n}곳`,16*DPR,30*DPR);
+  g.font=`${14*DPR}px "Do Hyeon",sans-serif`;g.fillStyle='#a68b72';
+  g.fillText(n?'표시한 방만 보인다. 같은 방에서 한 번 더 누르면 표시가 지워진다':'표시한 방이 없다. 방 안에서 F · 패드 B · MARK로 표시를 남겨라',16*DPR,H-22*DPR)}
+
 /* ================= 메뉴 (패드로도 조작) ================= */
 const menuEl=$('#menu'),itemsEl=$('#items');let MI=[],focus=0,menuKind='title';
 const menuOpen=()=>menuEl.classList.contains('show');
@@ -769,7 +802,7 @@ function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind=
   $('#msub').textContent=kind==='title'?'랜덤맵 둠라이크 · 프로토타입 v0.1':arena?'웨이브 모드':`시드 ${run.seed}`;
   const tm=run?`${run.t/60|0}분 ${String(run.t%60|0).padStart(2,'0')}초`:'';
   $('#stats').textContent=kind==='dead'&&arena?`웨이브 ${run.wave} · 점수 ${run.score}${run.newBest?' (최고 기록!)':` · 최고 ${bestOf(run.diff)}`} · ${DIFF.name[run.diff]} · ${tm}`
-    :kind==='dead'?`${run.floor}층에서 쓰러졌다${run.endless?' (끝없는 위)':''} · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}`
+    :kind==='dead'?`${run.floor}층에서 ${run.cause||'쓰러졌다'}${run.endless?' (끝없는 위)':''} · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}`
     :kind==='clear'?`${run.goal}층을 올라 빠져나왔다 · 떨어진 횟수 ${run.falls} · ${DIFF.name[run.diff]} · ${tm}\n원하면 다시 안으로 들어가 끝없이 올라갈 수 있다. 층마다 더 위험해진다.`:'';
   const tset=COARSE||navigator.maxTouchPoints>0?[{type:'choice',lab:'조이스틱 좌우',k:'tmode',opts:['옆걸음','회전']},rng('터치 회전 감도','tsens',.3,3,.1)]:[];
   const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name}),mapSet={type:'choice',lab:'지도 사용',k:'map',opts:['끔','켬']};
@@ -812,7 +845,7 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   touchEl.classList.toggle('show',state==='play'&&!menuOpen()&&lastDev==='touch');
   renderer.render(scene,camera);drawHUD();drawMap();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
-window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},get fog(){return scene.fog.far},S,FOE,startRun,startArena,hashStr};
+window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},get fog(){return scene.fog.far},get debug(){return debugMap},set debug(v){debugMap=!!v},S,FOE,startRun,startArena,hashStr};
 </script>
 </body>
 </html>

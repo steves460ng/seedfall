@@ -45,7 +45,7 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 4. **패드만으로 끝까지 플레이할 수 있어야 한다.** 메뉴, 설정, 재시작 모두 패드로 조작 가능해야 한다 (`padMenu()`).
 5. **에셋 라이선스.** 둠 원작 리소스(텍스처, 스프라이트, 사운드)는 절대 쓰지 않는다. 현재 그래픽과 소리는 전부 코드로 생성한다. 외부 에셋을 넣는다면 CC0 또는 호환 라이선스만, 출처를 README에 기록한다.
 6. **외부 의존성은 CDN 한 곳으로 고정.** three.js는 `cdn.jsdelivr.net/npm/three@0.160.0`에서 불러오고 `package.json`의 버전과 맞춘다. 버전을 올리면 두 곳 모두.
-7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, run, showMap, wave, S, FOE, startRun, startArena, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
+7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, ents, run, showMap, wave, fog, debug, S, FOE, startRun, startArena, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
 
 ## 밸런스
 
@@ -53,6 +53,8 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 - 난이도 5단계는 `DIFF` 표의 배율로 적용한다 ('보통'=FOE 기준값). 맵 모양은 난이도와 무관하게 같고, 쉬운 난이도는 시드 해시로 적 일부를 빼며 적 체력·속도·공격 간격·받는 피해·회복·탄약에 배율을 건다. 런 시작 때 `run.diff`로 고정된다.
 - 엔딩층은 `run.goal = goalFor(seed, diff)`: `GOALS[diff]` 범위 안에서 시드 해시로 정한다 (화면엔 숨기고, 남은 층이 2·1·0이면 층 시작 메시지로 암시, 마지막 층 출구는 `T.final`). 닿으면 탈출 화면(`state==='clear'`, 제목 ESCAPED), 계속 올라가면 `run.endless`가 켜져 무한 모드. 엔딩층 너머는 `DEEP` 표대로 적이 세진다.
 - 층이 깊을수록 방이 늘어난다: 메인 경로 길이(층마다 +1, 최대 24), 보너스 방(2층마다 +1), 열쇠 가지 깊이, 루프 수가 `generate()`에서 층에 따라 커진다.
+- 지침: `DIFF.drain`(초당 체력 감소)만큼 `update()`에서 `P.tired`에 쌓아 1씩 깎는다. 0이면 `run.cause='지쳐 쓰러졌다'`로 사망. 체크포인트 없음 (죽으면 끝).
+- 방 표시: `edge.mark`(F / 패드 B / 터치 MARK) → `toggleMark()`, `run.marks[floor][room]={x,y}`. 지도(`drawMarked`)는 표시한 방만, 맵 전체 크기 기준으로 그린다. `debugMap`(`?debug` 또는 `__sf.debug`)이면 예전 생성 그래프 지도.
 - 층별 적 수는 `foesFor()` (1층 3 → 최대 12), maw 비율은 `generate()`의 maw 확률 식. 적은 방이 아니라 층 전체 예산으로 흩뿌린다.
 - 트랩: 꺼지는 바닥 `trapsFor()` (2층부터, `M.trap` 2×2, 방 안 십자선 밖 → 늘 피해 갈 수 있음, 테스트가 확인), 정전 방 `darkFor()` (3층부터, `node.dark`, `update()`에서 안개 거리로 시야 축소). 꺼지는 바닥에 .5초 서 있으면 `run.floor--`, `run.falls++`, `loadFloor(true)`로 아래층 zone 0 방에 떨어진다.
 
