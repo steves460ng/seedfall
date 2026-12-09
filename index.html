@@ -104,6 +104,8 @@ let MW=SL*5,MH=SL*5;
 const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
 // 층별 잠긴 문(열쇠) 수: 1~2층 1개, 3~5층 2개, 6층부터 3개
 const locksFor=f=>f>=6?3:f>=3?2:1;
+// 층별 일방통행 낙하 수 (시도 횟수, 자리가 안 나면 평범한 루프가 된다): 1층 0, 2~4층 1, 5~7층 2, 8층~ 3
+const dropsFor=f=>f<2?0:Math.min(3,1+Math.floor((f-2)/3));
 // 열쇠 색: 인덱스 0 파랑, 1 노랑, 2 빨강. K개면 뒤에서 K개를 쓴다 (출구 앞 문은 늘 빨강)
 const KEYC=[{ko:'파란',en:'BLUE',hex:'#3a8bff',dk:'#1a3f9a'},{ko:'노란',en:'YELLOW',hex:'#ffd21a',dk:'#9a7a08'},{ko:'빨간',en:'RED',hex:'#ff2a2a',dk:'#b01b12'}];
 function generate(seedNum,floorNo,needShotgun){
@@ -146,6 +148,12 @@ function generate(seedNum,floorNo,needShotgun){
   for(let s=ri(1,2)+Math.floor((floorNo-1)/2);s>0;s--){const c=nodes.filter(n=>n.role!=='exit'&&freeNb(n).length);if(!c.length)break;const n=pick(c);const b=addNode(...pick(freeNb(n)),'side');b.zone=n.zone;addEdge(n,b,'branch')}
   // 4) 루프: 그래프상 멀지만 붙어 있는 방을 잇는다 (출구 제외)
   const gdist=(a,b)=>{const d=new Map([[a,0]]),q=[a];while(q.length){const u=q.shift();for(const e of edges){const v=e.a===u?e.b:e.b===u?e.a:-1;if(v>=0&&!d.has(v)){d.set(v,d.get(u)+1);q.push(v)}}}return d.get(b)??99};
+  // 4a) 일방통행 낙하 (루프보다 먼저 자리를 잡는다): 같은 구역, 붙어 있지만 그래프상 먼 두 방을 높은 복도로 잇는다. a쪽에서 계단으로 올라가 b로 뛰어내리고, b에선 못 올라간다.
+  //     다른 길(가지·루프)로 b→a가 이어져 있으니 떨어져도 갇히지 않는다
+  let dropTry=dropsFor(floorNo);
+  for(const a of shuffle(nodes.slice())){if(dropTry<=0)break;if(a.role==='exit')continue;
+    for(const [dx,dy] of shuffle(DIRS.slice())){const b=slot.get((a.sx+dx)+','+(a.sy+dy));if(!b||b.role==='exit'||b.zone!==a.zone)continue;
+      if(gdist(a.i,b.i)>=3){addEdge(a,b,'drop');dropTry--;break}}}
   let loops=0;
   const maxLoops=Math.min(6,2+Math.floor((floorNo-1)/3));
   for(const a of shuffle(nodes.slice())){if(loops>=maxLoops||a.role==='exit')continue;
@@ -174,23 +182,41 @@ function generate(seedNum,floorNo,needShotgun){
     }
   }
   // 6) 복도: 슬롯 경계에서 꺾고, 경계 바로 너머에 문을 둔다
-  for(const e of edges){
+  const own=new Uint8Array(N);   // 방 밖 복도 칸을 몇 개의 간선이 쓰는지 (낙하 복도는 혼자 써야 한다)
+  for(const e of edges){const cor=new Set();e.cor=cor;
     const A=nodes[e.a],B=nodes[e.b],hz=A.sy===B.sy;
     const au=hz?A.cx:A.cy,av=hz?A.cy:A.cx,bu=hz?B.cx:B.cy,bv=hz?B.cy:B.cx;
     const aS=(hz?A.sx:A.sy)*SL,d=Math.sign((hz?B.sx:B.sy)-(hz?A.sx:A.sy));
     const bend=d>0?aS+SL-2:aS,doorU=d>0?aS+SL:aS-1;
-    const open=(u,v)=>{const x=hz?u:v,y=hz?v:u,i=id(x,y);if(M.solid[i]&&M.room[i]<0){M.solid[i]=0;M.fh[i]=0;M.ch[i]=2.25;M.lt[i]=.42;M.th[i]=3;M.fl[i]=0}else if(M.room[i]>=0)M.solid[i]=0};
+    const open=(u,v)=>{const x=hz?u:v,y=hz?v:u,i=id(x,y);if(M.solid[i]&&M.room[i]<0){M.solid[i]=0;M.fh[i]=0;M.ch[i]=2.25;M.lt[i]=.42;M.th[i]=3;M.fl[i]=0}else if(M.room[i]>=0)M.solid[i]=0;if(M.room[i]<0&&!cor.has(i)){cor.add(i);own[i]++}};
     const brush=(u,v)=>{for(let a=0;a<2;a++)for(let b=0;b<2;b++)open(u+a,v+b)};
     for(let u=Math.min(au,bend);u<=Math.max(au,bend);u++)brush(u,av);
     for(let v=Math.min(av,bv);v<=Math.max(av,bv);v++)brush(bend,v);
     for(let u=Math.min(bend,bu);u<=Math.max(bend,bu);u++)brush(u,bv);
-    if(e.kind==='locked'||R()<.35){
+    if(e.kind==='locked'||(e.kind!=='drop'&&R()<.35)){
       const cells=[0,1].map(k=>hz?id(doorU,bv+k):id(bv+k,doorU));
       const di=M.doors.length;cells.forEach(c=>M.door[c]=di);
       const x=hz?doorU+.5:bv+1,y=hz?bv+1:doorU+.5;
       M.doors.push({cells,locked:e.kind==='locked',color:e.lock??-1,hz,x,y,open:0,opening:false});
     }
   }
+  // 6b) 낙하 복도 높이: a쪽 방에서 멀어질수록 .45씩 올라가고(오를 수 있는 단차), b쪽 방으로는 .9 이상 뚝 떨어진다.
+  //     복도를 다른 간선과 나눠 쓰거나, 옆으로 다른 길이 붙거나, 너무 짧아 높이가 안 나오면 평평한 루프로 남긴다
+  let drops=0;
+  for(const e of edges){if(e.kind!=='drop')continue;const A=nodes[e.a],B=nodes[e.b],cor=[...e.cor];
+    let ok=cor.length>0&&cor.every(i=>own[i]===1);
+    const nb=i=>DIRS.map(([dx,dy])=>i+dx+dy*MW);
+    if(ok)for(const i of cor)for(const j of nb(i))if(!M.solid[j]&&!e.cor.has(j)&&M.room[j]!==A.i&&M.room[j]!==B.i)ok=false;
+    const d=new Map(),q=[];
+    if(ok){for(const i of cor)if(nb(i).some(j=>M.room[j]===A.i)){d.set(i,0);q.push(i)}
+      for(let h=0;h<q.length;h++){const u=q[h];for(const v of nb(u))if(e.cor.has(v)&&!d.has(v)){d.set(v,d.get(u)+1);q.push(v)}}
+      if(d.size!==cor.length)ok=false;
+      for(const i of cor)if(nb(i).some(j=>M.room[j]===B.i)&&!(d.get(i)>=1))ok=false}
+    if(!ok){e.kind='loop';continue}
+    for(const i of cor){M.fh[i]=Math.min(1.35,.45*(d.get(i)+1));M.ch[i]=M.fh[i]+2.25}
+    drops++}
+  M.drops=drops;
+  for(const e of edges)delete e.cor;
   // 7) 내용물 배치
   const freeCell=(n,avoid=1.5)=>{for(let t=0;t<40;t++){const x=n.x0+ri(0,n.w-1),y=n.y0+ri(0,n.h-1),i=id(x,y);
       if(M.solid[i]||M.slime[i])continue;if(DIRS.some(([dx,dy])=>M.solid[id(x+dx,y+dy)]))continue;
@@ -200,7 +226,7 @@ function generate(seedNum,floorNo,needShotgun){
   const X=nodes[L-1];M.exit={x:X.cx+1,y:X.cy+1};
   M.locks=keyNodes.map(n=>n.keyColor);
   keyNodes.forEach((n,j)=>{const c=[n.cx+1,n.cy+1],p=keyNodes.indexOf(n)<j?freeCell(n)||[c[0]+.5,c[1]]:c;M.items.push({kind:'key',color:n.keyColor,x:p[0],y:p[1]})});
-  if(needShotgun){const c=nodes.filter(n=>n.role==='side'||n.role==='key'||(n.role==='main'&&n.i>1));const p=freeCell(pick(c));if(p)M.items.push({kind:'shotgun',x:p[0],y:p[1]})}
+  if(needShotgun){const c=nodes.filter(n=>n.role==='side'||n.role==='key'||(n.role==='main'&&n.i>1));let p=freeCell(pick(c));for(const n of c){if(p)break;p=freeCell(n)}if(p)M.items.push({kind:'shotgun',x:p[0],y:p[1]})}   // 고른 방이 꽉 차면 다른 방에
   for(const n of nodes){
     if(n.role==='start')continue;
     const loot=n.role==='side'?ri(2,3):ri(0,1);
@@ -670,8 +696,9 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
     if(level.slime[i])g.fillStyle='#3c8a28';else{const v=Math.round(70+(level.fh[i]+.5)*55);g.fillStyle=level.room[i]<0?`rgb(${v*.7|0},${v*.62|0},${v*.55|0})`:`rgb(${v},${v*.8|0},${v*.62|0})`}
     g.fillRect(ox+x*cs,oy+y*cs,cs,cs);const d=level.door[i];if(d>=0){const D=level.doors[d];g.fillStyle=D.open>=1?'rgba(216,178,58,.35)':D.locked?KEYC[D.color].hex:'#d8b23a';g.fillRect(ox+x*cs,oy+y*cs,cs,cs)}}
   const C=n=>[ox+(n.cx+1)*cs,oy+(n.cy+1)*cs];
-  for(const e of level.edges){const [ax,ay]=C(level.nodes[e.a]),[bx,by]=C(level.nodes[e.b]);g.setLineDash(e.kind==='loop'?[6*DPR,5*DPR]:[]);
-    g.strokeStyle=e.kind==='locked'?KEYC[e.lock].hex:{main:'#ff7a1f',branch:'#c9b8a0',loop:'#7dd3ff'}[e.kind];g.lineWidth=(e.kind==='main'||e.kind==='locked'?3:2)*DPR;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()}
+  for(const e of level.edges){const [ax,ay]=C(level.nodes[e.a]),[bx,by]=C(level.nodes[e.b]);g.setLineDash(e.kind==='loop'?[6*DPR,5*DPR]:e.kind==='drop'?[2*DPR,4*DPR]:[]);
+    g.strokeStyle=e.kind==='locked'?KEYC[e.lock].hex:{main:'#ff7a1f',branch:'#c9b8a0',loop:'#7dd3ff',drop:'#d07dff'}[e.kind];g.lineWidth=(e.kind==='main'||e.kind==='locked'?3:2)*DPR;g.beginPath();g.moveTo(ax,ay);g.lineTo(bx,by);g.stroke()
+    if(e.kind==='drop'){const mx=(ax+bx)/2,my=(ay+by)/2,l=Math.hypot(bx-ax,by-ay)||1,ux=(bx-ax)/l,uy=(by-ay)/l,k=cs*1.1;g.fillStyle='#d07dff';g.beginPath();g.moveTo(mx+ux*k,my+uy*k);g.lineTo(mx-ux*k-uy*k*.8,my-uy*k+ux*k*.8);g.lineTo(mx-ux*k+uy*k*.8,my-uy*k-ux*k*.8);g.fill()}}
   g.setLineDash([]);
   g.textAlign='center';g.textBaseline='middle';g.font=`${Math.max(10,cs*1.1)|0}px "Press Start 2P",monospace`;
   for(const n of level.nodes){const [x,y]=C(n);g.fillStyle=n.keyColor!==undefined?KEYC[n.keyColor].hex:{start:'#3a8bff',exit:'#3adf5a',key:'#8a7a6a',side:'#8a7a6a',main:'#ff7a1f'}[n.role];g.beginPath();g.arc(x,y,cs*1.3,0,7);g.fill();
@@ -682,7 +709,7 @@ function drawMap(){const W=mapc.width,H=mapc.height,g=mx;g.clearRect(0,0,W,H);if
   g.textAlign='left';g.textBaseline='alphabetic';g.fillStyle='#f3e3cf';g.font=`${18*DPR}px "Do Hyeon",sans-serif`;
   g.fillText(`생성 디버그 지도 · 시드 ${run.seed} · ${run.floor}층 · 방 ${level.nodes.length}개 · 루프 ${level.loops}개`,16*DPR,30*DPR);
   g.font=`${14*DPR}px "Do Hyeon",sans-serif`;g.fillStyle='#a68b72';
-  g.fillText('주황=메인 경로  파랑·노랑·빨강=잠긴 문(같은 색 K가 열쇠)  하늘=루프  베이지=가지   S 시작 · K 열쇠 · E 출구 · + 보너스   밝을수록 높은 바닥, 초록=슬라임',16*DPR,H-22*DPR);
+  g.fillText('주황=메인  색 막대=잠긴 문(같은 색 K=열쇠)  하늘=루프  보라 화살표=낙하  베이지=가지  S 시작 · E 출구 · + 보너스  밝을수록 높음',16*DPR,H-22*DPR);
 }
 
 /* ================= 메뉴 (패드로도 조작) ================= */

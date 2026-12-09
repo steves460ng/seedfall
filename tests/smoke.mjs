@@ -37,15 +37,16 @@ try {
   const gen = await page.evaluate((SEEDS) => {
     const { generate, hashStr } = window.__sf; let MW = 55; const bad = [];
     // held: 가진 열쇠 색 집합 (true면 모든 잠긴 문 통과)
-    const reach = (M, held) => {
+    // back=true: 거꾸로 탐색 (그 칸에서 시작점까지 걸어올 수 있는 칸들)
+    const reach = (M, held, back) => {
       MW = M.w; const seen = new Uint8Array(M.w * M.h), q = [], s = Math.floor(M.start.y) * MW + Math.floor(M.start.x); seen[s] = 1; q.push(s);
       while (q.length) { const u = q.pop(), ux = u % MW, uy = (u / MW) | 0;
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = (uy + dy) * MW + ux + dx;
           if (seen[v] || M.solid[v]) continue; const d = M.door[v];
-          if (d >= 0 && M.doors[d].locked && held !== true && !held.has(M.doors[d].color)) continue; if (M.fh[v] - M.fh[u] > .6) continue; seen[v] = 1; q.push(v); } }
+          if (d >= 0 && M.doors[d].locked && held !== true && !held.has(M.doors[d].color)) continue; if ((back ? M.fh[u] - M.fh[v] : M.fh[v] - M.fh[u]) > .6) continue; seen[v] = 1; q.push(v); } }
       return seen; };
     const at = o => Math.floor(o.y) * MW + Math.floor(o.x);
-    let enemies = 0; const lockN = {};
+    let enemies = 0; const lockN = {}, dropN = {};
     for (let k = 0; k < SEEDS; k++) {
       const fl = 1 + k % 16, M = generate(hashStr('CI' + k + ':' + fl), fl, k % 2 === 0), tag = `seed CI${k} floor ${fl}`;
       const r2 = reach(M, true), keys = M.items.filter(i => i.kind === 'key');
@@ -58,6 +59,11 @@ try {
       const held = new Set(); let r1;
       for (;;) { r1 = reach(M, held); const n = held.size; for (const k of keys) if (r1[at(k)]) held.add(k.color); if (held.size === n) break; }
       if (held.size !== colors.size) bad.push(tag + ': 열쇠를 다 모을 수 없음');
+      // 일방통행 낙하로 갇히지 않는다: 열쇠를 모으는 단계마다, 갈 수 있는 칸에서는 시작점으로 돌아올 수 있어야 한다
+      { const h = new Set(); for (;;) { const f = reach(M, h), b = reach(M, h, true);
+          for (let i = 0; i < f.length; i++) if (f[i] && !b[i]) { bad.push(tag + `: 낙하 후 갇힘 (${i % M.w},${(i / M.w) | 0})`); break; }
+          const n = h.size; for (const k of keys) if (f[at(k)]) h.add(k.color); if (h.size === n) break; } }
+      (dropN[fl] ||= []).push(M.drops);
       if (!r1[at(M.exit)]) bad.push(tag + ': 출구에 못 감');
       // 어느 열쇠 하나라도 없으면 출구에 닿을 수 없다 (루프로 잠긴 문 우회 금지)
       for (const c of colors) if (reach(M, new Set([...colors].filter(x => x !== c)))[at(M.exit)]) bad.push(tag + ': 잠긴 문 우회 가능 (색 ' + c + ')');
@@ -74,11 +80,12 @@ try {
     const diff = sig(generate(hashStr('DET:1'), 1, true)) !== sig(generate(hashStr('DET:2'), 1, true));
     const rooms = f => { let n = 0; for (let k = 0; k < 40; k++) n += generate(hashStr('ROOMS' + k), f, false).nodes.length; return n / 40; };
     const roomsBy = [1, 5, 10, 15].map(rooms);
-    return { bad, same, diff, avgEnemies: enemies / SEEDS, roomsBy, lockN };
+    return { bad, same, diff, avgEnemies: enemies / SEEDS, roomsBy, lockN, dropN: Object.fromEntries(Object.entries(dropN).map(([f, a]) => [f, a.reduce((x, y) => x + y, 0) / a.length])) };
   }, SEEDS);
   check(gen.bad.length === 0, `생성기 불변식 ${SEEDS}개 시드 (실패 ${gen.bad.length})`);
   gen.bad.slice(0, 10).forEach(b => console.log('   - ' + b));
   check(gen.same, '같은 시드 → 같은 맵 (결정성)');
+  check(gen.dropN[1] === 0 && gen.dropN[2] > .5 && gen.dropN[8] > 1.5, `층별 평균 일방통행 낙하 수 (1층 ${gen.dropN[1]} · 2층 ${gen.dropN[2].toFixed(1)} · 5층 ${gen.dropN[5].toFixed(1)} · 8층 ${gen.dropN[8].toFixed(1)})`);
   check(gen.lockN[1] === 1 && gen.lockN[3] === 2 && gen.lockN[6] === 3, `층별 열쇠 수 (1층 ${gen.lockN[1]} · 3층 ${gen.lockN[3]} · 6층 ${gen.lockN[6]})`);
   check(gen.diff, '다른 시드 → 다른 맵');
   check(gen.roomsBy.every((v, i) => i === 0 || v > gen.roomsBy[i - 1]), `층이 깊을수록 방이 많다 (1·5·10·15층: ${gen.roomsBy.map(v => v.toFixed(1)).join(' · ')})`);
@@ -142,7 +149,8 @@ try {
   check(await page.evaluate(() => window.__sf.run.wave) === 2, '웨이브 클리어 → 다음 웨이브');
   const lv = await page.evaluate(() => window.__sf.run.lives);
   await page.evaluate(() => { window.__sf.wave.oy = 20; });
-  await page.waitForTimeout(200);
+  // CI 러너는 프레임이 느려 고정 시간 대기로는 게임 시간이 모자랄 수 있다: 목숨이 바뀔 때까지 기다린다
+  await page.waitForFunction(lv => window.__sf.run.lives !== lv, lv, { timeout: 5000 }).catch(() => {});
   check(await page.evaluate(() => window.__sf.run.lives) === lv - 1, '침공당하면 목숨 -1');
   await page.evaluate(() => { window.__sf.run.lives = 1; window.__sf.P.inv = 0; window.__sf.wave.oy = 20; });
   await page.waitForTimeout(1600);
@@ -156,6 +164,30 @@ try {
   await page.evaluate(() => { window.__sf.S.map = 1; });
   await page.keyboard.press('Tab'); await page.waitForTimeout(200);
   check(await page.evaluate(() => window.__sf.showMap), '지도 사용 켬: Tab으로 지도 열림');
+  // 일방통행 낙하: 높은 복도 끝에서 걸어 나가면 떨어지고, 아래에선 다시 못 올라간다
+  await page.keyboard.press('Tab');
+  await page.evaluate(() => { const sf = window.__sf; sf.S.diff = 2; sf.startRun('DROPS'); sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
+  await page.waitForTimeout(300);
+  const ledge = await page.evaluate(() => { const sf = window.__sf, L = sf.level, W = L.w;
+    for (let i = 0; i < L.solid.length; i++) { if (L.solid[i] || L.room[i] >= 0 || L.fh[i] < .8) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = i + dx + dy * W;
+        if (!L.solid[j] && L.room[j] >= 0 && L.fh[i] - L.fh[j] > .6) { sf.ents.forEach(e => { e.hp = 0; e.st = 'dead'; });
+          Object.assign(sf.P, { x: i % W + .5 - dx * 1.2, y: ((i / W) | 0) + .5 - dy * 1.2, z: L.fh[i], vz: 0, yaw: Math.atan2(-dx, -dy) });
+          return { floor: sf.run.floor, z: L.fh[i] }; } } } return null; });
+  check(ledge && ledge.floor === 2, `2층에 낙하 지점 (${ledge && ledge.z.toFixed(2)} 높이)`);
+  if (ledge) {
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(() => window.__sf.P.z < .05, null, { timeout: 5000 }).catch(() => {});   // 느린 CI에서도 착지할 때까지
+    await page.keyboard.up('KeyW');
+    const z1 = await page.evaluate(() => window.__sf.P.z);
+    await page.evaluate(() => { window.__sf.P.yaw += Math.PI; });
+    const back0 = await page.evaluate(() => ({ x: window.__sf.P.x, y: window.__sf.P.y }));
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(b => Math.hypot(window.__sf.P.x - b.x, window.__sf.P.y - b.y) > 1.5, back0, { timeout: 5000 }).catch(() => {});   // 벽까지 걸어가게
+    await page.waitForTimeout(400); await page.keyboard.up('KeyW');
+    const z2 = await page.evaluate(() => window.__sf.P.z);
+    check(z1 < .1 && z2 < .1, `낙하 후 되돌아 못 올라감 (높이 ${ledge.z.toFixed(2)} → ${z1.toFixed(2)} → 다시 걸어도 ${z2.toFixed(2)})`);
+  }
 
   // ---- 모바일: 터치 조작 + 외부 게임패드 ----
   const mctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
