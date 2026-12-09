@@ -57,7 +57,10 @@ try {
       enemies += M.enemies.length;
     }
     const sig = M => [M.solid.join(''), JSON.stringify(M.items), JSON.stringify(M.enemies)].join('|');
-    const same = sig(generate(hashStr('DET:1'), 1, true)) === sig(generate(hashStr('DET:1'), 1, true));
+    // 같은 시드를 여러 번 반복 생성해도 매번 같아야 한다 (한두 번 비교로는 잡히지 않는 비결정성이 있었다)
+    let same = true;
+    for (let k = 0; k < 30 && same; k++) { const h = hashStr('DET:' + k), fl = 1 + k % 12, a = sig(generate(h, fl, true));
+      for (let i = 0; i < 40; i++) if (sig(generate(h, fl, true)) !== a) { same = false; break; } }
     const diff = sig(generate(hashStr('DET:1'), 1, true)) !== sig(generate(hashStr('DET:2'), 1, true));
     const rooms = f => { let n = 0; for (let k = 0; k < 40; k++) n += generate(hashStr('ROOMS' + k), f, false).nodes.length; return n / 40; };
     const roomsBy = [1, 5, 10, 15].map(rooms);
@@ -110,6 +113,30 @@ try {
   await page.evaluate(() => { const sf = window.__sf; sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
   await page.waitForTimeout(200);
   check(await page.evaluate(() => window.__sf.state === 'play' && window.__sf.run.floor === 12), '무한 모드에선 클리어 화면 없이 계속');
+  // 웨이브 모드: 대형이 움직이고, 다 잡으면 다음 웨이브, 침공당하면 목숨이 준다
+  await page.evaluate(() => { window.__sf.S.diff = 2; window.__sf.S.map = 0; window.__sf.startArena(); });
+  await page.waitForTimeout(300);
+  const w0 = await page.evaluate(() => { const sf = window.__sf; return { st: sf.state, n: sf.ents.length, total: sf.wave.total, x: sf.ents[0].x, lives: sf.run.lives, wave: sf.run.wave }; });
+  check(w0.st === 'play' && w0.wave === 1 && w0.n === w0.total && w0.n >= 18, `웨이브 모드 시작 (적 ${w0.n}마리, 목숨 ${w0.lives})`);
+  await page.waitForTimeout(800);
+  const x1 = await page.evaluate(() => window.__sf.ents[0].x);
+  check(Math.abs(x1 - w0.x) > 0.3, `대형이 행진한다 (${(x1 - w0.x).toFixed(2)} 타일)`);
+  await page.screenshot({ path: resolve(out, 'wave.png') });
+  const sc0 = await page.evaluate(() => window.__sf.run.score);
+  await page.evaluate(() => { const sf = window.__sf; sf.P.yaw = 0; sf.P.y = 18; for (const e of sf.ents) e.hp = 1; sf.P.x = sf.ents.find(e => e.form).x; });
+  await page.keyboard.down('ControlLeft'); await page.waitForTimeout(250); await page.keyboard.up('ControlLeft');
+  check(await page.evaluate(() => window.__sf.run.score) > sc0, '웨이브 모드: 적을 맞히면 점수');
+  await page.evaluate(() => { for (const e of window.__sf.ents) if (e.type !== 'bonus') e.st = 'dead'; });
+  await page.waitForTimeout(2800);
+  check(await page.evaluate(() => window.__sf.run.wave) === 2, '웨이브 클리어 → 다음 웨이브');
+  const lv = await page.evaluate(() => window.__sf.run.lives);
+  await page.evaluate(() => { window.__sf.wave.oy = 20; });
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.__sf.run.lives) === lv - 1, '침공당하면 목숨 -1');
+  await page.evaluate(() => { window.__sf.run.lives = 1; window.__sf.P.inv = 0; window.__sf.wave.oy = 20; });
+  await page.waitForTimeout(1600);
+  check(await page.evaluate(() => window.__sf.state) === 'dead' && (await page.locator('#stats').textContent()).includes('점수'), '목숨 0 → 게임 오버, 점수 표시');
+  await page.evaluate(() => { window.__sf.S.map = 1; window.__sf.startRun('AFTERWAVE'); });
   // 지도 사용 설정을 끄면 Tab으로 지도가 열리지 않는다
   await page.evaluate(() => { window.__sf.S.map = 0; window.__sf.startRun('MAPOFF'); });
   await page.waitForTimeout(300);
@@ -193,6 +220,7 @@ try {
   p1 = await pos();
   check(Math.hypot(p1.x - p0.x, p1.y - p0.y) > 0.3, '모바일 둠식: 조이스틱 위 = 전진');
   // 외부 패드 연결 → 스틱 입력 시 터치 UI 숨김, 패드로 이동
+  await m.evaluate(() => { const { P, level } = window.__sf; P.x = level.start.x; P.y = level.start.y; P.yaw = level.start.yaw; P.vx = P.vy = 0; });   // 벽을 보고 있지 않게
   p0 = await pos();
   await m.evaluate(() => { window.__fakePad.connected = true; window.__fakePad.axes[1] = -1; });
   await m.waitForTimeout(500);

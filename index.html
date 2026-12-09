@@ -105,6 +105,8 @@ const DIRS=[[1,0],[-1,0],[0,1],[0,-1]];
 function generate(seedNum,floorNo,needShotgun){
   const SN=gridFor(floorNo),MW=SL*SN,MH=SL*SN;
   const R=mulberry32(seedNum),ri=(a,b)=>a+Math.floor(R()*(b-a+1)),pick=a=>a[Math.floor(R()*a.length)];
+  // 섞기는 반드시 이걸로: .sort(()=>R()-.5)는 브라우저(V8) 안에서 호출마다 결과가 달라질 수 있어 결정성이 깨진다
+  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
   const N=MW*MH,M={solid:new Uint8Array(N).fill(1),fh:new Float32Array(N),ch:new Float32Array(N),lt:new Float32Array(N),th:new Uint8Array(N),fl:new Uint8Array(N),slime:new Uint8Array(N),room:new Int16Array(N).fill(-1),door:new Int16Array(N).fill(-1),nodes:[],edges:[],doors:[],enemies:[],items:[],w:MW,h:MH};
   const id=(x,y)=>y*MW+x;
   // 1) 메인 경로 (슬롯 그리드 위 랜덤 워크)
@@ -123,7 +125,7 @@ function generate(seedNum,floorNo,needShotgun){
   const freeNb=n=>DIRS.map(d=>[n.sx+d[0],n.sy+d[1]]).filter(([a,b])=>a>=0&&b>=0&&a<SN&&b<SN&&!slot.has(a+','+b));
   // 2) 열쇠 가지: 잠긴 문 앞쪽 방에서 옆으로 뻗는다
   let keyNode=null;
-  const cand=nodes.filter(n=>n.role==='main'||n.role==='start').sort(()=>R()-.5);
+  const cand=shuffle(nodes.filter(n=>n.role==='main'||n.role==='start'));
   for(const n of cand){const f=freeNb(n);if(!f.length)continue;let a=addNode(...pick(f),'key');addEdge(n,a,'branch');
     for(let d=ri(0,1)+Math.min(3,Math.floor((floorNo-1)/3));d>0;d--){const f2=freeNb(a);if(!f2.length)break;a.role='side';const b=addNode(...pick(f2),'key');addEdge(a,b,'branch');a=b}   // 깊은 층일수록 열쇠가 먼 가지 끝에
     keyNode=a;break}
@@ -134,7 +136,7 @@ function generate(seedNum,floorNo,needShotgun){
   const gdist=(a,b)=>{const d=new Map([[a,0]]),q=[a];while(q.length){const u=q.shift();for(const e of edges){const v=e.a===u?e.b:e.b===u?e.a:-1;if(v>=0&&!d.has(v)){d.set(v,d.get(u)+1);q.push(v)}}}return d.get(b)??99};
   let loops=0;
   const maxLoops=Math.min(6,2+Math.floor((floorNo-1)/3));
-  for(const a of nodes.slice().sort(()=>R()-.5)){if(loops>=maxLoops||a.role==='exit')continue;
+  for(const a of shuffle(nodes.slice())){if(loops>=maxLoops||a.role==='exit')continue;
     for(const [dx,dy] of DIRS){const b=slot.get((a.sx+dx)+','+(a.sy+dy));if(!b||b.role==='exit')continue;
       if(gdist(a.i,b.i)>=3&&R()<.8){addEdge(a,b,'loop');loops++;break}}}
   M.loops=loops;
@@ -251,7 +253,8 @@ function maw(f){return mkTex('maw'+f,(g)=>{
   g.fillStyle='#1a0408';g.fillRect(10,7,3,3);g.fillRect(19,7,3,3);
   if(f===2){g.fillStyle='#3a0610';ell(g,16,19,10,7);g.fillStyle='#fff6e0';for(let x=7;x<26;x+=4){g.beginPath();g.moveTo(x,13);g.lineTo(x+2,17);g.lineTo(x+4,13);g.fill();g.beginPath();g.moveTo(x,25);g.lineTo(x+2,21);g.lineTo(x+4,25);g.fill()}}
   else{g.fillStyle='#3a0610';g.fillRect(6,18,20,3);g.fillStyle='#fff6e0';for(let x=7;x<26;x+=3)g.fillRect(x,17,2,2)}},32)}
-const SPR={cinder:[0,1,2,3].map(cinder),maw:[0,1,2,3].map(maw),
+const WISP=mkTex('wisp',(g)=>{const gr=g.createRadialGradient(8,8,0,8,8,8);gr.addColorStop(0,'#ffffff');gr.addColorStop(.35,'#7dffe0');gr.addColorStop(.7,'rgba(40,160,255,.9)');gr.addColorStop(1,'rgba(0,40,120,0)');g.fillStyle=gr;g.fillRect(0,0,16,16);g.fillStyle='#0a2a40';g.fillRect(5,7,2,2);g.fillRect(9,7,2,2)},16);
+const SPR={cinder:[0,1,2,3].map(cinder),maw:[0,1,2,3].map(maw),bonus:[WISP,WISP,WISP,WISP],
   fire:mkTex('fb',(g)=>{const gr=g.createRadialGradient(8,8,0,8,8,8);gr.addColorStop(0,'#fffbd0');gr.addColorStop(.4,'#ffa020');gr.addColorStop(1,'rgba(255,40,0,0)');g.fillStyle=gr;g.fillRect(0,0,16,16)},16),
   health:mkTex('hp',(g)=>{g.fillStyle='#ddd';g.fillRect(3,8,10,8);g.fillStyle='#d4261b';g.fillRect(7,9,2,6);g.fillRect(5,11,6,2)},16),
   medkit:mkTex('mk',(g)=>{g.fillStyle='#eee';g.fillRect(1,6,14,10);g.fillStyle='#999';g.fillRect(1,15,14,1);g.fillStyle='#d4261b';g.fillRect(7,7,2,8);g.fillRect(4,10,8,2)},16),
@@ -265,7 +268,7 @@ function sprite(tex,w,h){const m=new THREE.SpriteMaterial({map:tex,alphaTest:.5,
 
 /* ---- 레벨 메시 ---- */
 let level=null,group=null;
-function setLevel(M){level=M;MW=M.w;MH=M.h}
+function setLevel(M){level=M;MW=M.w;MH=M.h;if(scene.fog)scene.fog.far=M.arena?42:21}
 function buildMesh(M){
   const B={},bk=n=>B[n]||(B[n]={p:[],u:[],c:[]});
   const quad=(n,v,uv,l)=>{const b=bk(n);for(const k of [0,1,2,0,2,3]){b.p.push(...v[k]);b.u.push(...uv[k]);b.c.push(l,l,l)}};
@@ -389,6 +392,7 @@ let state='title',showMap=false,run=null,P=null,ents=[],items=[],shots=[],puffs=
 // 적 밸런스: 여기서 한꺼번에 조정한다
 const FOE={cinder:{hp:30,speed:2.4,shotDmg:[6,10],shotSpeed:6.5,shotCool:[1.6,1.6],range:15,pain:.6},
   maw:{hp:55,speed:3.6,bite:[6,11],biteCool:1.1,pain:.4},
+  bonus:{hp:1,speed:0,pain:0},
   wakeCool:[.8,.7],noiseRange:14};   // 깨어난 뒤 첫 공격까지 지연(최소, +랜덤), 총소리가 깨우는 거리(경로 타일)
 // 난이도 5단계: '보통'(2)이 FOE 기준값. 맵 모양은 난이도와 무관하고, 적 일부를 빼거나 능력치에 배율을 건다
 const DIFF={name:['아주 쉬움','쉬움','보통','어려움','악몽'],
@@ -427,9 +431,9 @@ function openDoor(d,byPlayer){const D=level.doors[d];if(D.open>0||D.opening)retu
   if(D.locked){if(!byPlayer)return;if(!P.key){if(msgT<2)msg('빨간 열쇠가 필요합니다');play('click');return}msg('빨간 문을 열었다')}
   D.opening=true;play('door')}
 
-function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0,diff:S.diff,endless:false,t:0};
+function startRun(seed){run={seed:seed.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,16)||randomSeed(),floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'floors'};wave=null;
   try{history.replaceState(null,'','#'+run.seed)}catch(e){}
-  P={hp:100,ammo:{b:Math.round(50*dv('ammo')),s:0},has:{pistol:true,shotgun:false},cur:'pistol'};loadFloor();closeMenu();
+  P={hp:100,ammo:{b:Math.round(50*dv('ammo')),s:0},has:{pistol:true,shotgun:false},cur:'pistol',inv:0};loadFloor();closeMenu();
   if(lastDev==='touch'&&innerHeight>innerWidth)msg('가로로 돌리면 더 넓게 보여요');}
 function loadFloor(){
   const M=generate(hashStr(run.seed+':'+run.floor),run.floor,!P.has.shotgun);
@@ -445,6 +449,60 @@ function loadFloor(){
   msg(`${run.floor}층 · 빨간 열쇠를 찾아 출구로`);
 }
 
+/* ---- 웨이브 모드: 방 하나, 대형을 이뤄 좌우로 행진하며 다가오는 적, 점수와 목숨 ----
+   대형은 끝에 닿으면 한 칸 다가오고, 남은 적이 적을수록 빨라진다. 맨 앞줄 cinder만 쏘고, 뒷줄 maw는 가끔 대형을 이탈해 돌진한다 */
+const ARENA={w:45,h:29,x0:3,x1:41,y0:3,y1:25,line:16,lives:3,extraEvery:3000,gap:2.4,step:1.2,
+  pts:{cinder:10,maw:30},bonusPts:[100,150,200,300],bonusEvery:[14,10]};
+let wave=null;
+function makeArena(){const A=ARENA,W=A.w,H=A.h,N=W*H,M={arena:true,solid:new Uint8Array(N).fill(1),fh:new Float32Array(N),ch:new Float32Array(N),lt:new Float32Array(N),th:new Uint8Array(N),fl:new Uint8Array(N),slime:new Uint8Array(N),room:new Int16Array(N).fill(-1),door:new Int16Array(N).fill(-1),nodes:[],edges:[],doors:[],enemies:[],items:[],w:W,h:H,loops:0};
+  for(let y=A.y0;y<=A.y1;y++)for(let x=A.x0;x<=A.x1;x++){const i=y*W+x,front=y>A.line;M.solid[i]=0;M.ch[i]=5;M.lt[i]=front?.95:.85;M.th[i]=front?1:2;M.fl[i]=front?0:1;M.room[i]=0}
+  for(const cx of [7,15,26,34])for(let y=A.line+3;y<=A.line+4;y++)for(let x=cx;x<=cx+3;x++)M.fh[y*W+x]=.9;   // 낮은 엄폐물: 적 탄은 막고, 내 총알은 위로 넘어간다 (올라설 수는 없다)
+  M.start={x:(A.x0+A.x1+1)/2,y:A.y1-1,yaw:0};M.exit={x:1.5,y:1.5};M.nodes.push({i:0,cx:Math.floor(M.start.x)-1,cy:Math.floor(M.start.y)-1,role:'start'});
+  return M}
+function startArena(){run={seed:'WAVE',floor:1,kills:0,diff:S.diff,endless:false,t:0,mode:'arena',score:0,lives:ARENA.lives,nextLife:ARENA.extraEvery,wave:0};
+  P={hp:100,ammo:{b:999,s:Math.round(16*dv('ammo'))},has:{pistol:true,shotgun:true},cur:'pistol',inv:0};
+  const M=makeArena();if(group){scene.remove(group);disposeGroup(group)}setLevel(M);group=buildMesh(M);scene.add(group);
+  Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:0,viewZ:0,key:false,cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
+  ents=[];items=[];shots=[];puffs=[];flow=null;flowT=0;wave=null;closeMenu();nextWave()}
+function mkEnt(type,x,y,extra){const k=1.3,s=sprite(SPR[type][0],(type==='maw'?1.25:type==='bonus'?.9:1.05)*k,(type==='maw'?1.05:type==='bonus'?.9:1.15)*k);group.add(s);   // 멀리서도 보이게 조금 크게
+  return {type,x,y,z:0,hp:Math.max(1,Math.round(FOE[type].hp*dv('hp'))),r:type==='bonus'?.5:.32,st:'chase',t:0,cool:99,awake:true,anim:Math.random(),see:true,seeT:0,s,bx:-1,hurtT:0,...extra}}
+function nextWave(){const n=++run.wave,A=ARENA;
+  for(const e of ents){group.remove(e.s);e.s.material.dispose()}ents=[];
+  for(const b of shots){group.remove(b.s);b.s.material.dispose()}shots=[];
+  const rows=Math.min(5,3+Math.floor((n-1)/2)),cols=Math.min(9,6+Math.floor((n-1)/3));
+  wave={n,rows,cols,ox:(A.x0+A.x1+1)/2,oy:A.y0+2+((n-1)%5)*1.2,dir:Math.random()<.5?1:-1,total:rows*cols,
+    shootT:2.2,diveT:5,bonusT:A.bonusEvery[0]+Math.random()*A.bonusEvery[1],clearT:0};   // 웨이브마다 조금 더 가까이서 시작, 5웨이브마다 처음 높이로
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)ents.push(mkEnt(r===0?'maw':'cinder',0,0,{form:{r,c}}));
+  placeForm();transT=1.2;msg(`웨이브 ${n}`);P.inv=Math.max(P.inv,1.2)}
+function placeForm(){for(const e of ents)if(e.form&&e.st!=='dead'){e.x=wave.ox+(e.form.c-(wave.cols-1)/2)*ARENA.gap;e.y=wave.oy+e.form.r*ARENA.gap}}
+function addScore(p){run.score+=p;if(run.score>=run.nextLife){run.lives++;run.nextLife+=ARENA.extraEvery;msg('목숨 +1');play('key')}}
+function loseLife(t){if(run.lives<=1){run.lives=0;P.hp=0;state='dead';deadT=0;saveBest();if(document.pointerLockElement)document.exitPointerLock();return}
+  run.lives--;P.hp=100;P.inv=2.5;flashR=.7;msg(`${t} 남은 목숨 ${run.lives}`);play('die');rumble(1,.5,300);
+  for(const b of shots){group.remove(b.s);b.s.material.dispose()}shots=[]}
+const bestKey='seedfall.best';
+function bestOf(d){try{return (JSON.parse(localStorage.getItem(bestKey)||'{}'))[d]||0}catch(e){return 0}}
+function saveBest(){if(!run||run.mode!=='arena')return;try{const b=JSON.parse(localStorage.getItem(bestKey)||'{}');if(run.score>(b[run.diff]||0)){b[run.diff]=run.score;localStorage.setItem(bestKey,JSON.stringify(b));run.newBest=true}}catch(e){}}
+function updWave(dt){if(!wave)return;const A=ARENA;
+  const form=ents.filter(e=>e.form&&e.st!=='dead'),foes=ents.filter(e=>e.type!=='bonus'&&e.st!=='dead');
+  for(const b of ents)if(b.type==='bonus'&&b.st!=='dead'){b.x+=b.vx*dt;if(b.x<A.x0||b.x>A.x1+1){b.st='dead';b.s.visible=false}}
+  if(!foes.length){if(!wave.clearT){const bonus=50*wave.n;addScore(bonus);P.hp=Math.min(100,P.hp+Math.round(25*dv('heal')));P.ammo.s=Math.min(50,P.ammo.s+Math.round(8*dv('ammo')));
+      msg(`웨이브 ${wave.n} 클리어! +${bonus}`);play('exit');wave.clearT=2.2}
+    else{wave.clearT-=dt;if(wave.clearT<=0)nextWave()}return}
+  if(form.length){
+    const frac=form.length/wave.total,sp=(1.1+.12*wave.n)*(1+2.6*(1-frac))*dv('speed');   // 남은 적이 적을수록 빨라진다
+    let minX=1e9,maxX=-1e9,maxY=-1e9;for(const e of form){minX=Math.min(minX,e.x);maxX=Math.max(maxX,e.x);maxY=Math.max(maxY,e.y)}
+    const dx=wave.dir*sp*dt;
+    if(maxX+dx>A.x1+.5||minX+dx<A.x0+.5){wave.dir=-wave.dir;wave.oy+=A.step}else wave.ox+=dx;
+    placeForm();
+    if(maxY>=A.line){wave.oy=A.line-8-(maxY-wave.oy);placeForm();loseLife('침공당했다!')}   // 맨 앞줄이 방어선 8칸 앞으로 물러난다
+    wave.shootT-=dt;if(wave.shootT<=0){wave.shootT=Math.max(.35,1.7-.1*wave.n)*(.5+.5*frac)*dv('cool')*(.7+Math.random()*.6);
+      const front=new Map();for(const e of form)if(e.type==='cinder'){const f=front.get(e.form.c);if(!f||e.form.r>f.form.r)front.set(e.form.c,e)}
+      const c=[...front.values()].filter(e=>e.st==='chase');if(c.length){const e=c[Math.random()*c.length|0];e.st='attack';e.t=.45}}
+    wave.diveT-=dt;if(wave.diveT<=0){wave.diveT=Math.max(2,7-.5*wave.n)*(.7+Math.random()*.6);
+      const m=form.filter(e=>e.type==='maw');if(m.length){const e=m[Math.random()*m.length|0];delete e.form;play('alert')}}}
+  wave.bonusT-=dt;if(wave.bonusT<=0){wave.bonusT=A.bonusEvery[0]+Math.random()*A.bonusEvery[1];const d=Math.random()<.5?1:-1;
+    ents.push(mkEnt('bonus',d>0?A.x0+.5:A.x1+.5,A.y0+.8,{vx:d*4.5}));play('alert')}}
+
 /* ---- 플로우 필드: 플레이어 위치에서 BFS 한 번, 모든 적이 공유 ---- */
 function buildFlow(){const D=new Int16Array(MW*MH).fill(32767),q=new Int32Array(MW*MH);let h=0,t=0;const s=idx(P.x,P.y);D[s]=0;q[t++]=s;
   while(h<t){const u=q[h++],ux=u%MW,uy=(u/MW)|0;for(const [dx,dy] of DIRS){const vx=ux+dx,vy=uy+dy;if(vx<0||vy<0||vx>=MW||vy>=MH)continue;const v=vy*MW+vx;
@@ -454,7 +512,7 @@ function buildFlow(){const D=new Int16Array(MW*MH).fill(32767),q=new Int32Array(
 /* ---- 사격: 둠식 자동 수직 조준 (수평 2D 히트스캔) ---- */
 function puff(x,y,z,color,sz=.35){const s=sprite(SPR.puff,sz,sz);s.material.color.set(color);s.position.set(x,z,y);group.add(s);puffs.push({s,t:.25,sz})}
 function fire(){const W=WEAP[P.cur];if(P.ammo[W.ammo]<W.use){play('click');P.cool=.3;if(P.cur==='shotgun'&&P.ammo.b>0)P.cur='pistol';msg('탄약이 없다');return}
-  P.ammo[W.ammo]-=W.use;P.cool=W.cool;P.recoil=1;P.flash=.08;play(P.cur);rumble(P.cur==='shotgun'?.8:.25,.5,P.cur==='shotgun'?160:70);
+  if(!(run.mode==='arena'&&W.ammo==='b'))P.ammo[W.ammo]-=W.use;P.cool=W.cool;P.recoil=1;P.flash=.08;play(P.cur);rumble(P.cur==='shotgun'?.8:.25,.5,P.cur==='shotgun'?160:70);
   const assist=lastDev==='pad'||lastDev==='touch'?1.6:1;
   for(let k=0;k<W.pel;k++){const a=P.yaw+(Math.random()*2-1)*W.spr,dx=-Math.sin(a),dy=-Math.cos(a),wd=castRay(P.x,P.y,dx,dy,40);
     let best=null,bt=wd;for(const e of ents){if(e.st==='dead')continue;const rx=e.x-P.x,ry=e.y-P.y,t=rx*dx+ry*dy;if(t<=0||t>bt)continue;
@@ -464,10 +522,12 @@ function fire(){const W=WEAP[P.cur];if(P.ammo[W.ammo]<W.use){play('click');P.coo
   if(flow)for(const e of ents){if(!e.awake&&e.st!=='dead'&&flow[idx(e.x,e.y)]<FOE.noiseRange*dv('noise'))wake(e)}}
 function wake(e){if(e.awake)return;e.awake=true;e.cool=Math.max(e.cool,FOE.wakeCool[0]+Math.random()*FOE.wakeCool[1])}
 function hurtEnt(e,d){e.hp-=d;wake(e);e.hurtT=.12;
-  if(e.hp<=0){e.st='dead';e.s.material.map=SPR[e.type][3];e.s.scale.set(1.2,1.2,1);run.kills++;play('die');return}
+  if(e.hp<=0){e.st='dead';e.s.material.map=SPR[e.type][3];e.s.scale.set(1.2,1.2,1);run.kills++;play('die');
+    if(run.mode==='arena'){if(e.type==='bonus'){const p=ARENA.bonusPts[Math.random()*ARENA.bonusPts.length|0];addScore(p);msg('보너스 +'+p);e.s.visible=false;flashY=.4}else addScore(ARENA.pts[e.type]*(e.form?1:2))}   // 대형을 이탈한 적은 2배
+    return}
   if(Math.random()<FOE[e.type].pain){e.st='pain';e.t=.22}}
-function hurtPlayer(d){if(state!=='play')return;d=Math.max(1,Math.round(d*dv('dmg')));P.hp-=d;flashR=Math.min(.7,flashR+d/30);play('hurt');rumble(.9,.3,200);
-  if(P.hp<=0){P.hp=0;state='dead';deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}
+function hurtPlayer(d){if(state!=='play'||P.inv>0)return;d=Math.max(1,Math.round(d*dv('dmg')));P.hp-=d;flashR=Math.min(.7,flashR+d/30);play('hurt');rumble(.9,.3,200);
+  if(P.hp<=0){if(run.mode==='arena'){loseLife('쓰러졌다!');return}P.hp=0;state='dead';deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}
 
 /* ================= 업데이트 ================= */
 function update(dt){
@@ -479,7 +539,7 @@ function update(dt){
   if(state==='title'){camera.position.set(level.start.x,1.1,level.start.y);camera.rotation.set(-.05,time*.18,0);return}
   if(state==='dead'){deadT+=dt;P.viewZ=Math.max(P.z-.45,P.viewZ-dt*1.2);camera.position.y=P.viewZ+.62;if(deadT>1.2&&!menuOpen())openMenu('dead');updEnts(dt);return}
   if(state!=='play')return;
-  run.t+=dt;const A=readActions(dt);
+  run.t+=dt;if(P.inv>0)P.inv-=dt;const A=readActions(dt);
   if(edge.pause){edge.pause=0;openMenu('pause');return}
   if(edge.map){if(S.map)showMap=!showMap;else msg('지도가 꺼져 있다 (설정에서 켤 수 있다)')}
   if(!S.map)showMap=false;
@@ -506,7 +566,8 @@ function update(dt){
     else if(it.kind==='shotgun'){P.has.shotgun=true;P.ammo.s+=8;P.cur='shotgun';t='샷건 획득!'}
     else if(it.kind==='key'){P.key=true;t='빨간 열쇠 획득!';play('key')}
     if(ok){it.got=true;it.s.visible=false;flashY=.35;msg(t);if(it.kind!=='key')play('pick');rumble(.1,.4,60)}}
-  if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===GOAL&&!run.endless){openMenu('clear');return}run.floor++;loadFloor();return}
+  if(run.mode==='arena')updWave(dt);
+  else if(Math.hypot(level.exit.x-P.x,level.exit.y-P.y)<.9){play('exit');if(run.floor===GOAL&&!run.endless){openMenu('clear');return}run.floor++;loadFloor();return}
   flowT-=dt;if(flowT<=0||!flow){flowT=.25;buildFlow()}
   updEnts(dt);
   for(const k of Object.keys(edge))edge[k]=0;
@@ -527,7 +588,8 @@ function updEnts(dt){
         const sz=e.z+.85,tz=P.z+.5,sp=FOE.cinder.shotSpeed;shots.push({x:e.x+dx/dist*.4,y:e.y+dy/dist*.4,z:sz,vx:dx/dist*sp,vy:dy/dist*sp,vz:(tz-sz)/dist*sp,s:(()=>{const q=sprite(SPR.fire,.4,.4);q.center.set(.5,.5);group.add(q);return q})()});play('fire')}}
     else if(e.st==='bite'){e.t-=dt;frame=2;if(e.t<=0)e.st='chase'}
     else{e.st='chase';
-      if(e.type==='cinder'&&e.see&&dist<FOE.cinder.range&&e.cool<=0){e.st='attack';e.t=.45}
+      if(e.form||e.type==='bonus')e.anim+=dt*.7;   // 웨이브 대형과 보너스는 updWave가 움직인다
+      else if(e.type==='cinder'&&e.see&&dist<FOE.cinder.range&&e.cool<=0){e.st='attack';e.t=.45}
       else if(e.type==='maw'&&dist<1.05&&e.cool<=0&&Math.abs(P.z-e.z)<.8){const B=FOE.maw.bite;e.st='bite';e.t=.3;e.cool=FOE.maw.biteCool*dv('cool')*dcool();hurtPlayer(B[0]+Math.random()*(B[1]-B[0]+1)|0);play('bite')}
       else{let tx,ty;
         if(e.see&&dist<4){tx=P.x;ty=P.y}else if(flow){const ci=idx(e.x,e.y),cx=ci%MW,cy=(ci/MW)|0;let bd=flow[ci];tx=e.x;ty=e.y;
@@ -537,7 +599,7 @@ function updEnts(dt){
           if(m>.05&&!(e.type==='maw'&&dist<.9)){const sp=FOE[e.type].speed*dv('speed')*dspeed()*dt;e.bx=-1;moveEnt(e,mdx/m*sp,mdy/m*sp,e.r);if(e.bx>=0)openDoor(e.bx,false);e.anim+=dt}}}
       frame=(e.anim*5|0)%2}
     for(const o of ents){if(o===e||o.st==='dead')continue;const ox=e.x-o.x,oy=e.y-o.y,d=Math.hypot(ox,oy);if(d<.6&&d>.001){const p=(.6-d)*.5;moveEnt(e,ox/d*p,oy/d*p,e.r)}}
-    e.z=Math.max(floorAt(e.x,e.y,e.r),-1);s.material.map=SPR[e.type][frame];
+    e.z=e.type==='bonus'?2.4+Math.sin(time*6)*.15:Math.max(floorAt(e.x,e.y,e.r),-1);s.material.map=SPR[e.type][frame];
   }
   for(let i=shots.length-1;i>=0;i--){const b=shots[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.s.position.set(b.x,b.z,b.y);
     const c=idx(b.x,b.y);let hit=opaque(Math.floor(b.x),Math.floor(b.y))||b.z<level.fh[c]||b.z>level.ch[c];
@@ -571,14 +633,16 @@ function drawHUD(){
   const col=(x,lab,val,c)=>{g.font=`${Math.round(fs*.6)}px "Press Start 2P",monospace`;g.fillStyle='#a68b72';g.fillText(lab,x,y1);g.font=`${fs}px "Press Start 2P",monospace`;g.fillStyle=c;g.fillText(val,x,y2)};
   const W5=W/5;
   col(6,'HEALTH',P.hp+'%',P.hp>30?'#ff5a3a':'#ff1a1a');
-  col(W5,'AMMO',String(P.cur==='pistol'?P.ammo.b:P.ammo.s),'#ffd24a');
+  if(run.mode==='arena'){col(W5,'AMMO',P.cur==='pistol'?'INF':String(P.ammo.s),'#ffd24a');col(W5*2,'LIVES',String(run.lives),'#ff5a3a');
+    col(W5*3,'SCORE',String(run.score),'#f3e3cf');col(W5*4,'WAVE',String(run.wave),'#7dff8a')}
+  else{col(W5,'AMMO',String(P.cur==='pistol'?P.ammo.b:P.ammo.s),'#ffd24a');
   col(W5*2,'ARMS',P.has.shotgun?'1 2':'1 -','#f3e3cf');
   col(W5*3,'KEY',P.key?'RED':'---',P.key?'#ff2a2a':'#5a4a3a');
-  col(W5*4,'FLOOR',String(run.floor),'#7dff8a');
+  col(W5*4,'FLOOR',String(run.floor),'#7dff8a')}
   if(pad){g.font=`${Math.round(fs*.55)}px "Press Start 2P",monospace`;g.fillStyle='#7dff8a';g.textAlign='right';g.fillText('PAD',W-4,H-bar-4)}
   if(msgT>0){g.textAlign='left';g.font=`${Math.round(fs*1.15)}px "Do Hyeon",sans-serif`;g.fillStyle=`rgba(0,0,0,.6)`;g.fillText(message,7,fs*1.6+1);g.fillStyle=`rgba(255,230,190,${Math.min(1,msgT)})`;g.fillText(message,6,fs*1.6)}
-  if(transT>0){g.globalAlpha=Math.min(1,transT);g.fillStyle='#000';g.fillRect(0,0,W,H-bar);g.textAlign='center';g.fillStyle='#ff7a1f';g.font=`${fs*1.6|0}px "Press Start 2P",monospace`;g.fillText('FLOOR '+run.floor+(run.endless?'':' / '+GOAL),W/2,H*.42);
-    g.fillStyle='#a68b72';g.font=`${fs*.8|0}px "Press Start 2P",monospace`;g.fillText('SEED '+run.seed,W/2,H*.42+fs*2);g.font=`${fs*1.1|0}px "Do Hyeon",sans-serif`;g.fillText('난이도 '+DIFF.name[run.diff]+(run.floor===GOAL&&!run.endless?' · 마지막 층':run.endless?' · 끝없는 아래 +'+deep():''),W/2,H*.42+fs*3.6);g.globalAlpha=1}
+  if(transT>0){g.globalAlpha=Math.min(1,transT);g.fillStyle='#000';g.fillRect(0,0,W,H-bar);g.textAlign='center';g.fillStyle='#ff7a1f';g.font=`${fs*1.6|0}px "Press Start 2P",monospace`;g.fillText(run.mode==='arena'?'WAVE '+run.wave:'FLOOR '+run.floor+(run.endless?'':' / '+GOAL),W/2,H*.42);
+    g.fillStyle='#a68b72';g.font=`${fs*.8|0}px "Press Start 2P",monospace`;g.fillText(run.mode==='arena'?'SCORE '+run.score:'SEED '+run.seed,W/2,H*.42+fs*2);g.font=`${fs*1.1|0}px "Do Hyeon",sans-serif`;g.fillText('난이도 '+DIFF.name[run.diff]+(run.mode==='arena'?'':run.floor===GOAL&&!run.endless?' · 마지막 층':run.endless?' · 끝없는 아래 +'+deep():''),W/2,H*.42+fs*3.6);g.globalAlpha=1}
 }
 
 /* ================= 2D 디버그 지도: 생성 그래프 오버레이 ================= */
@@ -612,18 +676,21 @@ function openMenu(kind){menuKind=kind;resetTouch();if(kind!=='title')state=kind=
   if(document.pointerLockElement)document.exitPointerLock();
   const rng=(lab,k,min,max,st)=>({type:'range',lab,k,min,max,st});
   const seedIn=(lab)=>({type:'seed',lab});
-  const again={type:'btn',lab:'같은 시드로 다시',act:()=>startRun(run.seed)},fresh={type:'btn',lab:'새 런 (랜덤 시드)',act:()=>startRun(randomSeed())};
+  const arena=run&&run.mode==='arena';
+  const again=arena?{type:'btn',lab:'웨이브 모드 다시',act:startArena}:{type:'btn',lab:'같은 시드로 다시',act:()=>startRun(run.seed)},fresh={type:'btn',lab:'층 모드 · 새 런 (랜덤 시드)',act:()=>startRun(randomSeed())};
+  const waveBtn={type:'btn',lab:'웨이브 모드'+(bestOf(S.diff)?` (최고 ${bestOf(S.diff)})`:''),act:startArena};
   $('#mtitle').textContent=kind==='dead'?'YOU DIED':kind==='pause'?'PAUSED':kind==='clear'?'CLEARED':'SEEDFALL';
-  $('#msub').textContent=kind==='title'?'랜덤맵 둠라이크 · 프로토타입 v0.1':`시드 ${run.seed}`;
+  $('#msub').textContent=kind==='title'?'랜덤맵 둠라이크 · 프로토타입 v0.1':arena?'웨이브 모드':`시드 ${run.seed}`;
   const tm=run?`${run.t/60|0}분 ${String(run.t%60|0).padStart(2,'0')}초`:'';
-  $('#stats').textContent=kind==='dead'?`${run.floor}층에서 쓰러졌다${run.endless?' (끝없는 아래)':''} · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}`
+  $('#stats').textContent=kind==='dead'&&arena?`웨이브 ${run.wave} · 점수 ${run.score}${run.newBest?' (최고 기록!)':` · 최고 ${bestOf(run.diff)}`} · ${DIFF.name[run.diff]} · ${tm}`
+    :kind==='dead'?`${run.floor}층에서 쓰러졌다${run.endless?' (끝없는 아래)':''} · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}`
     :kind==='clear'?`${GOAL}층 돌파! · 처치 ${run.kills} · ${DIFF.name[run.diff]} · ${tm}\n계속 내려가면 끝없는 아래가 이어지고, 층마다 적이 더 세진다.`:'';
   const tset=COARSE||navigator.maxTouchPoints>0?[{type:'choice',lab:'조이스틱 좌우',k:'tmode',opts:['옆걸음','회전']},rng('터치 회전 감도','tsens',.3,3,.1)]:[];
   const diff=lab=>({type:'choice',lab,k:'diff',opts:DIFF.name}),mapSet={type:'choice',lab:'지도 사용',k:'map',opts:['끔','켬']};
-  MI=kind==='title'?[fresh,seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
+  MI=kind==='title'?[fresh,waveBtn,seedIn('시드로 시작'),diff('난이도'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='pause'?[{type:'btn',lab:'계속하기',act:closeMenu},...(S.map?[{type:'btn',lab:'디버그 지도 '+(showMap?'끄기':'켜기'),act:()=>{if(S.map)showMap=!showMap;closeMenu()}}]:[]),again,fresh,diff('난이도 (새 런부터)'),mapSet,rng('회전 감도','sens',.4,2.5,.1),rng('스틱 데드존','dz',.05,.35,.01),...tset]
     :kind==='clear'?[{type:'btn',lab:'계속 내려가기 (끝없는 아래)',act:()=>{run.endless=true;run.floor++;loadFloor();closeMenu()}},again,fresh,diff('난이도 (새 런부터)')]
-    :[again,fresh,seedIn('다른 시드로'),diff('난이도')];
+    :arena?[again,fresh,diff('난이도')]:[again,fresh,waveBtn,seedIn('다른 시드로'),diff('난이도')];
   itemsEl.innerHTML='';
   MI.forEach((it,i)=>{const r=document.createElement('div');r.className='item';const lab=document.createElement('span');lab.className='lab';lab.textContent=it.lab;r.append(lab);
     if(it.type==='range'||it.type==='choice'){const v=document.createElement('span');v.className='val';const mk=(t,d)=>{const b=document.createElement('button');b.className='arr';b.textContent=t;b.tabIndex=-1;b.onclick=ev=>{ev.stopPropagation();focus=i;adjust(d)};return b};
@@ -658,7 +725,7 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;pollPad();
   touchEl.classList.toggle('show',state==='play'&&!menuOpen()&&lastDev==='touch');
   renderer.render(scene,camera);drawHUD();drawMap();requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
-window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},S,FOE,startRun,hashStr};
+window.__sf={generate,get state(){return state},get level(){return level},get P(){return P},get ents(){return ents},get run(){return run},get showMap(){return showMap},get wave(){return wave},S,FOE,startRun,startArena,hashStr};
 </script>
 </body>
 </html>
