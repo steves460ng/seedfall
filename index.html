@@ -185,11 +185,11 @@ function generate(seedNum,floorNo,needShotgun){
     if(n.role==='start')continue;
     const loot=n.role==='side'?ri(2,3):ri(0,1);
     for(let k=0;k<loot;k++){const p=freeCell(n);if(p)M.items.push({kind:pick(['health','health','clip','shells','shells','medkit']),x:p[0],y:p[1]})}
-    let cnt=Math.max(0,Math.min(4,Math.round(n.w*n.h/32)+Math.floor((floorNo-1)/2)+ri(-1,0)));
+    let cnt=Math.max(0,Math.min(4,Math.round(n.w*n.h/32+.4*(floorNo-1)-.45-R()*.9)));   // 층마다 고르게 늘어난다 (방당 +0.4마리/층)
     if(n.role==='exit')cnt+=1;
     for(let k=0;k<cnt;k++){const p=freeCell(n,1.2);if(!p)continue;
       if(Math.hypot(p[0]-M.start.x,p[1]-M.start.y)<7)continue;
-      M.enemies.push({type:R()<.3+.05*floorNo?'maw':'cinder',x:p[0],y:p[1]})}
+      M.enemies.push({type:R()<Math.min(.55,.1+.07*floorNo)?'maw':'cinder',x:p[0],y:p[1]})}
   }
   return M;
 }
@@ -380,6 +380,10 @@ function rumble(s,w,ms){try{const v=pad&&pad.vibrationActuator;if(v&&v.playEffec
 
 /* ================= 게임 상태 ================= */
 let state='title',showMap=false,run=null,P=null,ents=[],items=[],shots=[],puffs=[],flow=null,flowT=0,message='',msgT=0,flashR=0,flashY=0,transT=0,deadT=0,time=0;
+// 적 밸런스: 여기서 한꺼번에 조정한다
+const FOE={cinder:{hp:30,speed:2.4,shotDmg:[6,10],shotSpeed:6.5,shotCool:[1.6,1.6],range:15,pain:.6},
+  maw:{hp:55,speed:3.6,bite:[6,11],biteCool:1.1,pain:.4},
+  wakeCool:[.8,.7],noiseRange:14};   // 깨어난 뒤 첫 공격까지 지연(최소, +랜덤), 총소리가 깨우는 거리(경로 타일)
 const WEAP={pistol:{cool:.36,dmg:[10,15],pel:1,spr:.01,ammo:'b',use:1},shotgun:{cool:.95,dmg:[6,10],pel:7,spr:.085,ammo:'s',use:1}};
 function msg(t){message=t;msgT=3}
 const idx=(x,y)=>Math.floor(y)*MW+Math.floor(x);
@@ -412,7 +416,7 @@ function loadFloor(){
   level=M;group=buildMesh(M);scene.add(group);
   Object.assign(P,{x:M.start.x,y:M.start.y,z:0,vz:0,vx:0,vy:0,yaw:M.start.yaw,viewZ:0,key:false,cool:0,bob:0,bobAmt:0,recoil:0,flash:0,slimeT:0});
   ents=M.enemies.map(e=>{const s=sprite(SPR[e.type][0],e.type==='maw'?1.25:1.05,e.type==='maw'?1.05:1.15);group.add(s);
-    return {...e,z:floorAt(e.x,e.y,.3),hp:e.type==='maw'?70:30,r:.32,st:'idle',t:0,cool:1+Math.random(),awake:false,anim:0,see:false,seeT:Math.random()*.3,s,bx:-1,hurtT:0}});
+    return {...e,z:floorAt(e.x,e.y,.3),hp:FOE[e.type].hp,r:.32,st:'idle',t:0,cool:1+Math.random(),awake:false,anim:0,see:false,seeT:Math.random()*.3,s,bx:-1,hurtT:0}});
   items=M.items.map(it=>{const dims={key:[.45,.45],shotgun:[1,.5],medkit:[.6,.6]}[it.kind]||[.45,.45];const s=sprite(SPR[it.kind],...dims);group.add(s);
     s.position.set(it.x,level.fh[idx(it.x,it.y)]+.05,it.y);return {...it,s}});
   shots=[];puffs=[];flow=null;flowT=0;transT=1.6;
@@ -435,10 +439,11 @@ function fire(){const W=WEAP[P.cur];if(P.ammo[W.ammo]<W.use){play('click');P.coo
       if(Math.abs(rx*dy-ry*dx)<e.r*assist+.05){best=e;bt=t}}
     if(best){hurtEnt(best,W.dmg[0]+Math.random()*(W.dmg[1]-W.dmg[0])|0);puff(P.x+dx*bt,P.y+dy*bt,best.z+.6,0xc01010,.3)}
     else puff(P.x+dx*(wd-.05),P.y+dy*(wd-.05),P.viewZ+.55,0xb0a898,.22)}
-  if(flow)for(const e of ents){if(!e.awake&&e.st!=='dead'&&flow[idx(e.x,e.y)]<22)e.awake=true}}
-function hurtEnt(e,d){e.hp-=d;e.awake=true;e.hurtT=.12;
+  if(flow)for(const e of ents){if(!e.awake&&e.st!=='dead'&&flow[idx(e.x,e.y)]<FOE.noiseRange)wake(e)}}
+function wake(e){if(e.awake)return;e.awake=true;e.cool=Math.max(e.cool,FOE.wakeCool[0]+Math.random()*FOE.wakeCool[1])}
+function hurtEnt(e,d){e.hp-=d;wake(e);e.hurtT=.12;
   if(e.hp<=0){e.st='dead';e.s.material.map=SPR[e.type][3];e.s.scale.set(1.2,1.2,1);run.kills++;play('die');return}
-  if(Math.random()<(e.type==='maw'?.3:.6)){e.st='pain';e.t=.22}}
+  if(Math.random()<FOE[e.type].pain){e.st='pain';e.t=.22}}
 function hurtPlayer(d){if(state!=='play')return;P.hp-=d;flashR=Math.min(.7,flashR+d/30);play('hurt');rumble(.9,.3,200);
   if(P.hp<=0){P.hp=0;state='dead';deadT=0;if(document.pointerLockElement)document.exitPointerLock()}}
 
@@ -491,29 +496,29 @@ function updEnts(dt){
     if(e.hurtT>0){e.hurtT-=dt;s.material.color.setRGB(1,.35,.35)}else s.material.color.setScalar(Math.min(1,li*1.3));
     if(e.st==='dead')continue;
     const dx=P.x-e.x,dy=P.y-e.y,dist=Math.hypot(dx,dy);
-    e.seeT-=dt;if(e.seeT<=0){e.seeT=.2;e.see=dist<20&&los(e.x,e.y,P.x,P.y);if(e.see&&!e.awake){e.awake=true;if(dist<14)play('alert')}}
+    e.seeT-=dt;if(e.seeT<=0){e.seeT=.2;e.see=dist<20&&los(e.x,e.y,P.x,P.y);if(e.see&&!e.awake){wake(e);if(dist<14)play('alert')}}
     if(!e.awake||state==='dead'){s.material.map=SPR[e.type][0];continue}
     e.cool-=dt;let frame=0;
     if(e.st==='pain'){e.t-=dt;frame=0;if(e.t<=0)e.st='chase'}
-    else if(e.st==='attack'){e.t-=dt;frame=2;if(e.t<=0){e.st='chase';e.cool=1.3+Math.random()*1.4;
-        const sz=e.z+.85,tz=P.z+.5,sp=7.5;shots.push({x:e.x+dx/dist*.4,y:e.y+dy/dist*.4,z:sz,vx:dx/dist*sp,vy:dy/dist*sp,vz:(tz-sz)/dist*sp,s:(()=>{const q=sprite(SPR.fire,.4,.4);q.center.set(.5,.5);group.add(q);return q})()});play('fire')}}
+    else if(e.st==='attack'){e.t-=dt;frame=2;if(e.t<=0){e.st='chase';e.cool=FOE.cinder.shotCool[0]+Math.random()*FOE.cinder.shotCool[1];
+        const sz=e.z+.85,tz=P.z+.5,sp=FOE.cinder.shotSpeed;shots.push({x:e.x+dx/dist*.4,y:e.y+dy/dist*.4,z:sz,vx:dx/dist*sp,vy:dy/dist*sp,vz:(tz-sz)/dist*sp,s:(()=>{const q=sprite(SPR.fire,.4,.4);q.center.set(.5,.5);group.add(q);return q})()});play('fire')}}
     else if(e.st==='bite'){e.t-=dt;frame=2;if(e.t<=0)e.st='chase'}
     else{e.st='chase';
-      if(e.type==='cinder'&&e.see&&dist<15&&e.cool<=0){e.st='attack';e.t=.45}
-      else if(e.type==='maw'&&dist<1.05&&e.cool<=0&&Math.abs(P.z-e.z)<.8){e.st='bite';e.t=.3;e.cool=.9;hurtPlayer(8+Math.random()*7|0);play('bite')}
+      if(e.type==='cinder'&&e.see&&dist<FOE.cinder.range&&e.cool<=0){e.st='attack';e.t=.45}
+      else if(e.type==='maw'&&dist<1.05&&e.cool<=0&&Math.abs(P.z-e.z)<.8){const B=FOE.maw.bite;e.st='bite';e.t=.3;e.cool=FOE.maw.biteCool;hurtPlayer(B[0]+Math.random()*(B[1]-B[0]+1)|0);play('bite')}
       else{let tx,ty;
         if(e.see&&dist<4){tx=P.x;ty=P.y}else if(flow){const ci=idx(e.x,e.y),cx=ci%MW,cy=(ci/MW)|0;let bd=flow[ci];tx=e.x;ty=e.y;
           for(let oy=-1;oy<=1;oy++)for(let ox=-1;ox<=1;ox++){if(!ox&&!oy)continue;const j=(cy+oy)*MW+cx+ox;if(flow[j]>=bd)continue;
             if(ox&&oy&&(flow[cy*MW+cx+ox]===32767||flow[(cy+oy)*MW+cx]===32767))continue;bd=flow[j];tx=cx+ox+.5;ty=cy+oy+.5}}
         if(tx!==undefined){const mdx=tx-e.x,mdy=ty-e.y,m=Math.hypot(mdx,mdy);
-          if(m>.05&&!(e.type==='maw'&&dist<.9)){const sp=(e.type==='maw'?4.2:2.4)*dt;e.bx=-1;moveEnt(e,mdx/m*sp,mdy/m*sp,e.r);if(e.bx>=0)openDoor(e.bx,false);e.anim+=dt}}}
+          if(m>.05&&!(e.type==='maw'&&dist<.9)){const sp=FOE[e.type].speed*dt;e.bx=-1;moveEnt(e,mdx/m*sp,mdy/m*sp,e.r);if(e.bx>=0)openDoor(e.bx,false);e.anim+=dt}}}
       frame=(e.anim*5|0)%2}
     for(const o of ents){if(o===e||o.st==='dead')continue;const ox=e.x-o.x,oy=e.y-o.y,d=Math.hypot(ox,oy);if(d<.6&&d>.001){const p=(.6-d)*.5;moveEnt(e,ox/d*p,oy/d*p,e.r)}}
     e.z=Math.max(floorAt(e.x,e.y,e.r),-1);s.material.map=SPR[e.type][frame];
   }
   for(let i=shots.length-1;i>=0;i--){const b=shots[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.z+=b.vz*dt;b.s.position.set(b.x,b.z,b.y);
     const c=idx(b.x,b.y);let hit=opaque(Math.floor(b.x),Math.floor(b.y))||b.z<level.fh[c]||b.z>level.ch[c];
-    if(!hit&&Math.hypot(b.x-P.x,b.y-P.y)<.45&&Math.abs(b.z-(P.z+.5))<.7){hurtPlayer(8+Math.random()*6|0);hit=true}
+    if(!hit&&Math.hypot(b.x-P.x,b.y-P.y)<.45&&Math.abs(b.z-(P.z+.5))<.7){const D=FOE.cinder.shotDmg;hurtPlayer(D[0]+Math.random()*(D[1]-D[0]+1)|0);hit=true}
     if(hit){puff(b.x,b.y,b.z-.2,0xff8020,.6);group.remove(b.s);b.s.material.dispose();shots.splice(i,1)}}
   for(let i=puffs.length-1;i>=0;i--){const p=puffs[i];p.t-=dt;const k=1+(.25-p.t)*4;p.s.scale.set(p.sz*k,p.sz*k,1);p.s.position.y+=dt*.3;
     if(p.t<=0){group.remove(p.s);p.s.material.dispose();puffs.splice(i,1)}}

@@ -46,6 +46,11 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 6. **외부 의존성은 CDN 한 곳으로 고정.** three.js는 `cdn.jsdelivr.net/npm/three@0.160.0`에서 불러오고 `package.json`의 버전과 맞춘다. 버전을 올리면 두 곳 모두.
 7. **디버그 훅 유지.** `window.__sf`(generate, state, level, P, startRun, hashStr)는 테스트가 쓴다. 이름을 바꾸면 테스트도 고친다.
 
+## 밸런스
+
+- 적 능력치(체력, 속도, 피해, 공격 간격, 총소리 감지 거리)는 `FOE` 표 한곳에서 조정한다. 무기는 `WEAP`.
+- 층별 적 수와 maw 비율은 `generate()`의 `cnt`, maw 확률 식에서 조정한다 (생성기라 시드 RNG만 쓸 것).
+
 ## 좌표와 단위
 
 - 1 타일 = 1 월드 단위. 맵은 55×55 타일 (5×5 슬롯, 슬롯 한 변 11 타일)
