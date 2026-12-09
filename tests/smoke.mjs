@@ -261,6 +261,22 @@ try {
   check(hpT <= 98 && /지쳐 쓰러졌다/.test(deadTxt), `지침으로 체력 감소 (100 → ${hpT}), 0이면 지쳐 쓰러짐`);
   await page.screenshot({ path: resolve(out, 'tired.png') });
 
+  // 저장: 층에 들어설 때 자동 저장 → 새로 열면 이어하기. 죽으면 저장이 지워진다
+  await page.evaluate(() => { const sf = window.__sf; sf.S.diff = 2; sf.startRun('SAVETEST'); sf.ents.forEach(e => { e.hp = 0; e.st = 'dead'; }); sf.P.hp = 77; sf.P.x = sf.level.exit.x; sf.P.y = sf.level.exit.y; });
+  await page.waitForFunction(() => window.__sf.run.floor === 2, null, { timeout: 5000 }).catch(() => {});
+  await page.reload();
+  await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  const contLab = await page.locator('#items .item').first().textContent();
+  await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  const resumed = await page.evaluate(() => { const sf = window.__sf; return { st: sf.state, floor: sf.run.floor, seed: sf.run.seed, hp: sf.P.hp }; });
+  check(/이어하기 · 2층/.test(contLab) && resumed.st === 'play' && resumed.floor === 2 && resumed.seed === 'SAVETEST' && resumed.hp >= 76,
+    `이어하기: 저장된 층에서 재개 (${resumed.seed} ${resumed.floor}층, 체력 ${resumed.hp})`);
+  await page.evaluate(() => { const sf = window.__sf; sf.P.hp = 1; sf.P.tired = .99; });
+  await page.waitForFunction(() => window.__sf.state === 'dead', null, { timeout: 5000 }).catch(() => {});
+  await page.reload();
+  await page.waitForFunction(() => window.__sf && window.__sf.state === 'title', null, { timeout: 15000 });
+  check(await page.locator('#items .item', { hasText: '이어하기' }).count() === 0, '죽으면 저장이 지워져 이어하기가 없다');
+
   // ---- 모바일: 터치 조작 + 외부 게임패드 ----
   const mctx = await browser.newContext({ viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
   await mctx.route('https://cdn.jsdelivr.net/npm/three@*/build/three.module.js',
