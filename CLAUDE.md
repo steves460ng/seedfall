@@ -64,7 +64,9 @@ SEEDS=1000 npm test      # 생성기를 더 많은 시드로 검증
 
 `main`에 푸시(PR 머지)하면 CI가 테스트를 돌리고, 통과하면 `index.html`을 GitHub Pages로 배포한다. 저장소 설정 → Pages → Source를 **GitHub Actions**로 맞춰 둬야 한다.
 
-- 상태 (2026-12-09): 첫 푸시 때 Pages가 꺼져 있어 배포 잡이 `Get Pages site failed`로 실패했다. 설정을 켠 뒤 Actions에서 다시 실행하면 된다. 이 설정은 저장소 관리자만 바꿀 수 있다.
+- 상태 (2026-12-09): Source를 GitHub Actions로 설정했고 배포 완료. 주소는 https://steves460ng.github.io/seedfall/
+- Pages 설정 화면의 추천 워크플로(Jekyll, Static HTML) **Configure는 누르지 않는다.** 배포는 `ci.yml`이 하므로 워크플로가 중복된다.
+- 배포 잡이 `Get Pages site failed`로 실패하면 Pages Source가 꺼진 것이다. 설정을 켠 뒤 Actions에서 다시 실행한다 (저장소 관리자만 가능).
 
 ## 설계 결정 기록
 
